@@ -37,8 +37,10 @@ targets:
         NSSupportsLiveActivities: true
         UIBackgroundModes: [bluetooth-central, location]
         NSBluetoothAlwaysUsageDescription: Reads live data from the OBD adapter in your car.
-        NSLocationWhenInUseUsageDescription: Keeps the gauges updating while you use CarPlay. Your location is never read or stored.
-        NSLocationAlwaysAndWhenInUseUsageDescription: Lets the gauges start by themselves when CarPlay connects. Your location is never read or stored.
+        NSLocalNetworkUsageDescription: Gets the climate state from Winter Mode on the head unit.
+        NSMotionUsageDescription: Measures g-forces on the Runs screen.
+        NSLocationWhenInUseUsageDescription: Shows GPS speed, altitude and heading, and keeps the gauges updating while you use CarPlay. Your position is never stored or sent.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Lets the gauges start by themselves when CarPlay connects. Your position is never stored or sent.
   MustangLinkWidget:
     type: app-extension
     platform: iOS

@@ -11,9 +11,17 @@ public enum Command: Equatable {
     case clearPids
     case setPids([UInt8])
     case stream(Bool)
-    /// Asks for the handle that `readTransTemp` needs.
-    case findTransTemp
-    case readTransTemp(handle: [UInt8])
+    /// Reads the PID list once.
+    case readOnce
+    /// Asks for the handle that `readService` needs.
+    case findService(ServiceItem)
+    case readService(handle: [UInt8])
+    case moduleList
+    case moduleCodes(Module)
+
+    public enum ServiceItem: UInt8 {
+        case transTemp = 0x2B, leftFront = 0x2F, leftRear = 0x30, rightFront = 0x31, rightRear = 0x32
+    }
 
     var code: UInt8 {
         switch self {
@@ -24,18 +32,22 @@ public enum Command: Equatable {
         case .clearPids: 0x43
         case .setPids: 0x42
         case .stream: 0x46
-        case .findTransTemp: 0x61
-        case .readTransTemp: 0x62
+        case .readOnce: 0x45
+        case .findService: 0x61
+        case .readService: 0x62
+        case .moduleList, .moduleCodes: 0x80
         }
     }
 
     private var payload: [UInt8] {
         switch self {
-        case .version, .linkAdapter, .linkCar, .supportedPids, .clearPids: []
+        case .version, .linkAdapter, .linkCar, .supportedPids, .clearPids, .readOnce: []
         case .setPids(let pids): [50, 0, 1] + pids   // 50 ms between values, the fastest the adapter manages
         case .stream(let on): [on ? 1 : 0]
-        case .findTransTemp: [0x2B, 0x04]
-        case .readTransTemp(let handle): Array(handle.prefix(2))
+        case .findService(let item): [item.rawValue, 0x04]
+        case .readService(let handle): Array(handle.prefix(2))
+        case .moduleList: [4, 0, 0, 0, 0x65, 0, 0, 0, 4, 0, 0x03, 0]
+        case .moduleCodes(let module): [4, 0, 0, 0, 0x65, 0, 0, 0, 4, 0, 0x05, module.rawValue, 0, 0xFF, 0xFF]
         }
     }
 
@@ -59,8 +71,8 @@ public struct Frame: Equatable {
 
 /// Turns the Bluetooth byte stream into frames, skipping anything damaged.
 public struct FrameParser {
-    /// The longest reply to any `Command` is the 40-byte PID list, so a larger length means a damaged frame.
-    private static let maxLength = 128
+    /// The longest reply to any `Command` is a module's 261-byte code report, so a larger length means a damaged frame.
+    private static let maxLength = 512
     private var buffer: [UInt8] = []
 
     public init() {}
@@ -79,4 +91,7 @@ public struct FrameParser {
             buffer.removeFirst(length + 5)
         }
     }
+
+    /// Drops a half-received reply that never finished, so it can't swallow the next one.
+    mutating func reset() { buffer = [] }
 }

@@ -29,10 +29,12 @@ object McuLink {
         private set
     @Volatile var outsideF: Double? = null
         private set
+    /** What the car reported since the app started; [ClimateMemory] also knows the last one from before. */
     @Volatile var climate: Climate? = null
         private set
     @Volatile var onIgnitionOn: () -> Unit = {}
     @Volatile var onOutside: (Double) -> Unit = {}
+    @Volatile var onClimate: (ByteArray) -> Unit = {}
 
     private var service: IBinder? = null
     private val lock = Object()
@@ -91,6 +93,7 @@ object McuLink {
             Decode.OUTSIDE -> Decode.outsideF(b)?.let { outsideF = it; onOutside(it) }
             Decode.CLIMATE -> Decode.climate(b)?.let {
                 synchronized(lock) { climate = it; climateCount++; lock.notifyAll() }
+                onClimate(b)
             }
         }
     }

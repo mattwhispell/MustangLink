@@ -28,6 +28,9 @@ class WinterService : Service() {
         prefs = prefs(this)
         startForeground(1, notification())
         McuLink.onOutside = { prefs.edit().putFloat(OUTSIDE, it.toFloat()).apply() }
+        ClimateMemory.open(this)
+        McuLink.onClimate = ClimateMemory::store
+        StateServer.start()
         McuLink.onIgnitionOn = { request("Ignition on", manual = false) }
         registerReceiver(wake, IntentFilter(QB_POWERON))
         request("Car start", manual = false)

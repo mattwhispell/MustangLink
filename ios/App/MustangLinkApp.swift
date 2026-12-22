@@ -1,5 +1,4 @@
 import AppIntents
-import DashCore
 import SwiftUI
 
 @main
@@ -8,8 +7,9 @@ struct MustangLinkApp: App {
 
     var body: some Scene {
         WindowGroup {
-            DashView(model: .shared)
+            MainView(model: .shared)
                 .preferredColorScheme(.dark)
+                .tint(.orange)
                 .task { if ProcessInfo.processInfo.arguments.contains("--start") { await DashModel.shared.start() } }
         }
         .onChange(of: phase) {
@@ -33,44 +33,20 @@ struct StartGauges: LiveActivityIntent {
     }
 }
 
-struct DashView: View {
-    @Bindable var model: DashModel
+struct MainView: View {
+    enum Screen: String { case drive, sensors, trips, runs, car }
+
+    let model: DashModel
+    /// Launching with `-screen car` opens that one, for the screenshots.
+    @State private var screen = UserDefaults.standard.string(forKey: "screen").flatMap(Screen.init) ?? .drive
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    // Redrawn every second so old values disappear even when nothing new arrives.
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 95))], spacing: 16) {
-                            ForEach(Readout.allCases) { r in
-                                DashCell(cell: .init(name: r.name, value: model.text(r), unit: r.unit))
-                            }
-                        }
-                    }
-                } header: {
-                    Text(model.status)
-                }
-                Section {
-                    Button(model.isRunning ? "Stop" : "Start", systemImage: model.isRunning ? "stop.fill" : "play.fill") {
-                        Task { if model.isRunning { await model.stop() } else { await model.start() } }
-                    }
-                }
-                Section("CarPlay tile") {
-                    ForEach(model.slots.indices, id: \.self) { i in
-                        Picker("Gauge \(i + 1)", selection: $model.slots[i]) {
-                            ForEach(Readout.allCases) { Text($0.name).tag($0) }
-                        }
-                    }
-                }
-                Section("Log") {
-                    ShareLink("Share log", item: model.journal.joined(separator: "\n"))
-                    ForEach(Array(model.journal.suffix(30).reversed().enumerated()), id: \.offset) {
-                        Text($0.element).font(.caption.monospaced())
-                    }
-                }
-            }
-            .navigationTitle("Mustang Link")
+        TabView(selection: $screen) {
+            Tab("Drive", systemImage: "gauge.with.needle", value: .drive) { DriveView(model: model) }
+            Tab("Sensors", systemImage: "waveform.path.ecg", value: .sensors) { SensorsView(model: model) }
+            Tab("Trips", systemImage: "road.lanes", value: .trips) { TripsView(model: model) }
+            Tab("Runs", systemImage: "stopwatch", value: .runs) { RunsView(model: model) }
+            Tab("Car", systemImage: "car", value: .car) { CarView(model: model) }
         }
     }
 }

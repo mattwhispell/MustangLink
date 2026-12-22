@@ -4,10 +4,11 @@ Two small apps for a 2013 Mustang V6 with a Dynavin 8 head unit and a Hyper Toug
 
 | | Runs on | Does |
 |---|---|---|
-| [ios/](ios) **Mustang Link** | iPhone, iOS 26 or newer | Reads the car through the HT500 and shows four gauges on the CarPlay Dashboard |
-| [android/](android) **Winter Mode** | Dynavin 8 | On a cold start: front defrost, rear defrost, heat on HI, fan on 7 |
+| [ios/](ios) **Mustang Link** | iPhone, iOS 26 or newer | Reads the car through the HT500: four gauges on the CarPlay Dashboard, and on the phone all sensors, trips, run timers, tires and trouble codes |
+| [android/](android) **Winter Mode** | Dynavin 8 | On a cold start: front defrost, rear defrost, heat on HI, fan on 7. Tells the iPhone what the climate system is doing |
 
-They don't talk to each other. The iPhone has the adapter to itself, so CarPlay and live data work at the same time.
+The iPhone has the adapter to itself, so CarPlay and live data work at the same time. Only the head unit can see the
+climate system, so Winter Mode sends its state to the iPhone over the Wi-Fi that wireless CarPlay uses.
 
 The gauges are a Live Activity, which CarPlay shows without the special approval a full CarPlay app needs from Apple.
 
@@ -23,6 +24,8 @@ Every push builds them on GitHub: open **Actions**, pick the latest run and down
 4. Open Winter Mode, set the temperature limit, and try **Run now** with the engine running.
 5. To make it run by itself: head unit **Settings > Navigation**, choose Winter Mode as the navigation app and turn on
    starting it with the unit. It leaves the screen by itself 15 seconds after it's done.
+   (Another Dynavin owner described this menu; the wording on yours may differ.) If the list in the app shows no
+   "App opened" line after a start, the head unit didn't open it.
 
 The right half of the screen lists what it did and when, also from earlier drives.
 
@@ -32,8 +35,9 @@ The right half of the screen lists what it did and when, also from earlier drive
    It signs the app with your Apple ID.
 2. On the iPhone, trust your Apple ID in **Settings > General > VPN & Device Management** and turn on
    **Settings > Privacy & Security > Developer Mode**.
-3. In the car with the ignition on, open Mustang Link and tap **Start**. Allow Bluetooth and location. Location is only
-   there to keep iOS from pausing the app; positions aren't read or stored.
+3. In the car with the ignition on, open Mustang Link and tap **Start**. Allow Bluetooth and location. Location is
+   for GPS speed and heading, and keeps iOS from pausing the app; positions aren't stored or sent. Also allow the local
+   network, which is how the climate state arrives from the head unit.
 4. Open the CarPlay Dashboard (the split view with the map).
 5. To make it start by itself: **Shortcuts > Automation > + > CarPlay > Connects**, choose *Run Immediately*, and add the
    action **Start Gauges**. Open the app by hand once before, so that it knows your adapter.
@@ -45,5 +49,12 @@ your settings stay.
 
 - Android: `cd android && ./gradlew testDebugUnitTest assembleDebug` (JDK 17 and the Android SDK).
 - iPhone (needs a Mac): `cd ios && xcodegen generate`, then open the project. Tests: `swift test --package-path DashCore`.
+
+## Good to know
+
+- Warnings (engine or transmission hot, not charging, low tire, low fuel, check engine light) also pop up in CarPlay.
+- Climate and tire pressures always show the last known state and its time. The car only reports climate *changes*, and
+  the tire sensors sleep until the car has been driven for a minute or so.
+- The app reads trouble codes but can't clear them: the adapter's command for that isn't known.
 
 How the hardware talks: [HT500 adapter](docs/ht500-protocol.md), [Dynavin climate control](docs/dynavin-climate.md).

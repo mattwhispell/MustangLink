@@ -1,7 +1,17 @@
 package com.mustanglink.winter
 
-/** The parts of the car's climate status that winter mode cares about. */
-data class Climate(val frontDefrost: Boolean, val rearDefrost: Boolean, val fan: Int, val setF: Double)
+/** The car's climate system. [fan] is 0 (off) to 7, [setF] is 409 for HI. */
+data class Climate(
+    val ac: Boolean, val recirculation: Boolean, val fan: Int, val setF: Double,
+    val frontDefrost: Boolean, val rearDefrost: Boolean,
+) {
+    override fun toString() = listOfNotNull(
+        if (fan == 0) "Fan off" else "Fan $fan",
+        if (setF >= 100) "HI" else "%.0f°F".format(setF),
+        "A/C".takeIf { ac }, "recirculation".takeIf { recirculation },
+        "front defrost".takeIf { frontDefrost }, "rear defrost".takeIf { rearDefrost },
+    ).joinToString(", ")
+}
 
 /** What winter mode sets. [code] is the CAN box's climate control; one send = one press of that button. */
 enum class Goal(val label: String, val code: Int, val maxPresses: Int, val met: (Climate) -> Boolean) {
@@ -25,10 +35,12 @@ object Decode {
     fun outsideF(b: ByteArray): Double? = if (b.size < 4) null else tenths(b, 2)
 
     fun climate(b: ByteArray): Climate? = if (b.size < 8) null else Climate(
-        frontDefrost = (u8(b, 2) shr 4 and 3) == 2,
-        rearDefrost = u8(b, 3) and 0x08 != 0,
+        ac = u8(b, 0) and 0x80 != 0,
+        recirculation = u8(b, 3) and 0x02 != 0,
         fan = u8(b, 3) shr 4,
         setF = tenths(b, 6),
+        frontDefrost = (u8(b, 2) shr 4 and 3) == 2,
+        rearDefrost = u8(b, 3) and 0x08 != 0,
     )
 }
 

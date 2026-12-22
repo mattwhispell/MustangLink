@@ -14,7 +14,7 @@ Type 2 messages come from the car, type 1 from the head unit. All values are lit
 |---|---|---|
 | `0x00010` | Heartbeat, every ~2 s | byte 1 bit `0x01` = ignition (ACC) on |
 | `0x58800` | Outside temperature | bytes 2-3, 0.1 °F. Possibly only sent when it changes |
-| `0x58500` | Climate status, after every change | byte 2 bits 4-5 = 2: front defrost on. Byte 3: high nibble = fan 0-7, bit `0x08` = rear defrost on. Bytes 6-7 = set temperature, 0.1 °F; HI = 4090 |
+| `0x58500` | Climate status, after every change | byte 0 bit `0x80` = A/C on. Byte 2 bits 4-5 = 2: front defrost on. Byte 3: high nibble = fan 0-7, bit `0x08` = rear defrost on, bit `0x02` = recirculation. The vent direction isn't decoded. Bytes 6-7 = set temperature, 0.1 °F; HI = 4090 |
 
 ## Sent
 
@@ -28,6 +28,13 @@ Type 2 messages come from the car, type 1 from the head unit. All values are lit
 | `0x41` | Fan up one step |
 
 These worked in the car. The app refuses to send anything else.
+
+## Sharing with the iPhone
+
+Winter Mode listens on TCP port 8613 and sends one line of JSON on connect, after every change and every 5 seconds:
+`{"climate":{"ac":…,"recirculation":…,"fan":…,"setF":…,"frontDefrost":…,"rearDefrost":…},"age":seconds}`, or
+`{"climate":null}`. The iPhone looks for it at the first address of its Wi-Fi network, where a hotspot's owner normally
+is. The connection is one-way: nothing sent to it is read.
 
 ## Starting with the car
 

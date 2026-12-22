@@ -23,20 +23,21 @@ class WinterModeTest {
         }
     }
 
-    private val off = Climate(frontDefrost = false, rearDefrost = false, fan = 0, setF = 60.0)
+    private val off = Climate(ac = false, recirculation = false, fan = 0, setF = 60.0, frontDefrost = false, rearDefrost = false)
+    private val on = off.copy(fan = 7, setF = 409.0, frontDefrost = true, rearDefrost = true)
 
     @Test fun turnsEverythingOnFromAnyKnownOrUnknownStart() {
         for (start in listOf(off, off.copy(frontDefrost = true, rearDefrost = true), off.copy(fan = 7, setF = 409.0))) {
             for (known in listOf(true, false)) {
                 val car = Car(start)
                 for (g in Goal.entries) assertEquals(g.label, true, WinterMode.reach(g, if (known) car.c else null, car::press))
-                assertEquals(Climate(true, true, 7, 409.0), car.c)
+                assertEquals(on, car.c)
             }
         }
     }
 
     @Test fun pressesNothingWhenEverythingIsAlreadyOn() {
-        val car = Car(Climate(true, true, 7, 409.0))
+        val car = Car(on)
         Goal.entries.forEach { WinterMode.reach(it, car.c, car::press) }
         assertEquals(0, car.presses)
     }
@@ -58,8 +59,8 @@ class WinterModeTest {
 
     /** Bytes recorded in the car. */
     @Test fun decodesRecordedMessages() {
-        assertEquals(Climate(true, false, 7, 70.0), Decode.climate(hex("41 01 61 70 50 11 BC 02 FF FF FF FF 00 FF 00 00")))
-        assertEquals(Climate(false, false, 3, 72.0), Decode.climate(hex("81 01 51 32 60 12 D0 02 FF FF FF FF 00 FF 00 00")))
+        assertEquals(Climate(false, false, 7, 70.0, true, false), Decode.climate(hex("41 01 61 70 50 11 BC 02 FF FF FF FF 00 FF 00 00")))
+        assertEquals(Climate(true, true, 3, 72.0, false, false), Decode.climate(hex("81 01 51 32 60 12 D0 02 FF FF FF FF 00 FF 00 00")))
         assertEquals(true, Decode.climate(hex("41 01 61 38 50 11 BC 02 FF FF FF FF 00 FF 00 00"))!!.rearDefrost)
         assertEquals(48.0, Decode.outsideF(hex("01 00 E0 01 E0 01"))!!, 1e-9)
         assertEquals(true, Decode.ignitionOn(hex("15 53 01 20")))

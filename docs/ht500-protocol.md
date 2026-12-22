@@ -27,8 +27,14 @@ The checksum is the low byte of the sum of everything before it. `DD C3 …` arr
 | `43` | | clears the PID list |
 | `42` | interval ms:u16, `01`, PIDs | OK. 50 ms gives ~10 values/s, shared by all PIDs. Duplicates are dropped |
 | `46` | `01` / `00` | starts / stops streaming |
-| `61` | `2B 04` | handle of the transmission temperature, after 3-10 s. `00 00` = none. Not while streaming |
-| `62` | handle | handle, then a double: 1/16 °C |
+| `45` | | reads the PID list once; used for PID 01, the check-engine light |
+| `61` | item, `04` | a handle, after 3-10 s. `00 00` = none, status `C2 05` = not available now. Not while streaming |
+| `62` | handle | handle, then a double |
+| `80` | `04 00 00 00 65 00 00 00 04 00 03 00` | list of the car's modules |
+| `80` | `04 00 00 00 65 00 00 00 04 00 05` module `00 FF FF` | that module's trouble codes, or `02 00 00 00 11 00 00` after ~5.5 s if it isn't fitted |
+
+Items for `61`: `2B` transmission temperature (1/16 °C); tire pressures (1/20 psi) `2F` left front, `31` right front, `30`
+and `32` the rears. Tire sensors only answer after the car has been driven.
 
 Streamed values: `DA 46 length 00 01 PID A [B] checksum`, with the standard SAE J1979 formulas.
 

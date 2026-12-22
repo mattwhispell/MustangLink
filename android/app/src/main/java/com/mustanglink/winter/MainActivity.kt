@@ -16,6 +16,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         setContentView(R.layout.main)
         Journal.open(this)
+        ClimateMemory.open(this)
         WinterService.start(this, "App opened")
 
         val prefs = WinterService.prefs(this)
@@ -38,9 +39,11 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val journal = findViewById<TextView>(R.id.journal)
-        fun show() { journal.text = Journal.newestFirst() }
+        val climate = findViewById<TextView>(R.id.climate)
+        fun show() { journal.text = Journal.newestFirst(); climate.text = ClimateMemory.describe() }
         show()
         Journal.onChange = { main.post(::show) }
+        ClimateMemory.onChange = { main.post(::show) }
         // Opened by the head unit at car start: once winter mode is done, get out of the way unless someone is using it.
         WinterService.onAutoRunDone = { main.postDelayed(leave, 15_000) }
     }
@@ -48,6 +51,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         Journal.onChange = {}
+        ClimateMemory.onChange = {}
         WinterService.onAutoRunDone = {}
         main.removeCallbacks(leave)
     }

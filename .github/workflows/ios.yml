@@ -19,7 +19,7 @@ defaults:
 
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: macos-26-intel   # a separate queue; the Apple-silicon one is often full
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -62,9 +62,11 @@ jobs:
           phone=$(grep -m1 -E 'iPhone 1[67] Pro \(' devices.txt | grep -oE '[0-9A-F-]{36}')
           xcrun simctl bootstatus "$phone" -b
           xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/MustangLink.app
-          xcrun simctl launch "$phone" com.mustanglink.app --start
-          sleep 15
-          xcrun simctl io "$phone" screenshot screenshots/app.png
+          for screen in sensors trips runs car drive; do
+            xcrun simctl launch --terminate-running-process "$phone" com.mustanglink.app --start -screen $screen
+            sleep 12
+            xcrun simctl io "$phone" screenshot screenshots/$screen.png
+          done
           xcrun simctl launch "$phone" com.apple.Preferences
           sleep 8
           xcrun simctl io "$phone" screenshot screenshots/dynamic-island.png
