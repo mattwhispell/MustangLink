@@ -89,7 +89,7 @@ final class ProtocolTests: XCTestCase {
         var carAnswers = true
         var pids: UInt8 = 0
         /// Streams rpm at the requested interval, but below 20 ms only repeats old readings.
-        var isStreaming = false
+        var stream: Task<Void, Never>?
         var interval: UInt8 = 0
         var reading: UInt8 = 0
         var streamsContinuously = false
@@ -102,9 +102,10 @@ final class ProtocolTests: XCTestCase {
         }
 
         private func keepStreaming() {
-            Task {
-                while isStreaming {
+            stream = Task {
+                while true {
                     try? await Task.sleep(for: .milliseconds(Int(interval)))
+                    if Task.isCancelled { return }
                     if interval >= 20 { reading &+= 1 }
                     session.received(frame(0x46, [0x01, 0x0C, 0x0A, reading]))
                 }
@@ -124,9 +125,9 @@ final class ProtocolTests: XCTestCase {
             case 0x45: reply = frame(0x46, [0x01, pids] + hex("81 07 E5 00"))
             case 0x46:
                 reply = hex("DD 47 02 00 C1 00 E7")
-                isStreaming = bytes[3] == 1
-                if isStreaming, streamsContinuously { keepStreaming() }
-                if isStreaming { reply += hex("DA 46 04 00 01 0C 0A 20 5B DA 46 03 00 01 05 71 9A") }
+                stream?.cancel()
+                if bytes[3] == 1, streamsContinuously { keepStreaming() }
+                if bytes[3] == 1 { reply += hex("DA 46 04 00 01 0C 0A 20 5B DA 46 03 00 01 05 71 9A") }
             case 0x61 where bytes[3] == 0x2B: reply = hex("DA 62 02 00 5B 04 9D")
             case 0x61 where bytes[3] == 0x2F: reply = frame(0x62, [0xE7, 0x07])
             case 0x61: reply = hex("DD 62 02 00 C2 05 08")
@@ -212,10 +213,10 @@ final class ProtocolTests: XCTestCase {
         }
         adapter.session.requestSpeedTest()
         do { try await adapter.session.run() } catch { XCTAssertEqual(error as? Session.Failure, .linkLost) }
-        adapter.isStreaming = false
+        adapter.stream?.cancel()
         XCTAssertEqual(Set(rates.keys), [50, 30, 20, 10])
         XCTAssertGreaterThan(rates[10]!, rates[20]!)
-        XCTAssertEqual(best, 20)   // 10 ms sends more, but only repeats
+        XCTAssertEqual(best, 20, "\(rates)")   // 10 ms sends more, but only repeats
     }
 
     @MainActor func testSessionReportsIgnitionOffAndLostLink() async {
