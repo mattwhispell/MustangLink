@@ -177,7 +177,9 @@ final class DashModel {
         }
         headUnitConnected = headUnit.isConnected
 
-        let found = Warnings.check(value: { value($0) }, tires: tires, engineLight: engine?.value.lightOn ?? false, now: now)
+        // Not from a status saved on an earlier drive.
+        let engineLight = engine.map { $0.value.lightOn && now.timeIntervalSince($0.at) < 16 * 60 } ?? false
+        let found = Warnings.check(value: { value($0) }, tires: tires, engineLight: engineLight, now: now)
         let active = isLive ? filter.update(found, now: now) : []
         let new = active.filter { w in !warnings.contains { $0.id == w.id } }
         warnings = active
