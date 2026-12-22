@@ -15,6 +15,7 @@ struct MustangLinkApp: App {
         .onChange(of: phase) {
             // iOS ends a Live Activity after 8 hours, or the driver may have swiped it away.
             if phase == .active { DashModel.shared.ensureActivity() }
+            DashModel.shared.isInFront = phase == .active
         }
     }
 }

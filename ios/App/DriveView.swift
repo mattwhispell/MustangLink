@@ -53,11 +53,14 @@ struct ReadoutGrid: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 95))], spacing: 16) {
                 ForEach(readouts) { r in
                     DashCell(cell: .init(name: r.name, value: model.text(r), unit: r.unit))
-                        // The adapter reads most sensors in turns, so some are up to a few minutes old.
-                        .opacity(model.value(r, within: 20) == nil ? 0.5 : 1)
+                        // Dimmed until it has been read again since the screen was opened.
+                        .opacity(model.value(r, within: 90) == nil ? 0.5 : 1)
                 }
             }
         }
+        // Only the sections on screen are read from the car.
+        .onAppear { model.show(readouts) }
+        .onDisappear { model.hide(readouts) }
     }
 }
 
@@ -73,14 +76,14 @@ struct SensorsView: View {
                 Section {
                     ForEach(model.speedResults, id: \.self) { Text($0).monospacedDigit() }
                     if model.isTestingSpeed {
-                        HStack { ProgressView(); Text("Testing, about 45 seconds") }
+                        HStack { ProgressView(); Text("Testing, about 25 seconds") }
                     } else {
                         Button("Find the fastest speed", systemImage: "speedometer") { model.testSpeed() }.disabled(!model.isLive)
                     }
                 } header: {
                     Text("Adapter speed")
                 } footer: {
-                    Text("The adapter shares its speed between all sensors, about 10 values a second as set up now, so most take turns. Dimmed ones were read more than 20 seconds ago. The test tries faster settings and keeps the best. Do it parked with the engine running.")
+                    Text("Only what's on screen is read, and fast-changing values most often. The app found the fastest way to read by itself on the first drive; the test repeats that with the engine running. It counts two sensors, rpm and speed.")
                 }
             }
             .navigationTitle("Sensors")

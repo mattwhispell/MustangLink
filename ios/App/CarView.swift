@@ -13,6 +13,8 @@ struct CarView: View {
                 codes
             }
             .navigationTitle("Car")
+            .onAppear { model.showCar(true) }
+            .onDisappear { model.showCar(false) }
         }
     }
 
@@ -61,7 +63,7 @@ struct CarView: View {
         } header: {
             Text("Tires")
         } footer: {
-            Text("The sensors only answer after a short drive. They're read every 5 minutes when you're stopped. The two rear tires might be swapped.")
+            Text("The sensors only answer after a short drive. They're read when you open this screen, and every 5 minutes while it's open. The two rear tires might be swapped.")
         }
     }
 

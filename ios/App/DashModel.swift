@@ -45,17 +45,28 @@ final class DashModel {
     var slots: [Readout] {
         didSet {
             save(slots, "slots")
-            session?.favorites = slots
+            updateDemand()
         }
     }
 
-    /// The Runs screen is open: speed updates faster and the accelerometer is on.
-    var isTiming = false {
+    /// Also read what trips and warnings need while no screen shows it. Off = only what's on screen.
+    var isRecording: Bool {
         didSet {
-            session?.focus = isTiming
-            if isTiming { startMotion() } else { motion.stopDeviceMotionUpdates() }
+            save(isRecording, "recording")
+            updateDemand()
         }
     }
+
+    /// The app is on the phone's screen.
+    var isInFront = false { didSet { updateDemand() } }
+    /// What the phone's screens show now. Counted, because two sections can show the same one.
+    private var shownOnPhone: [Readout: Int] = [:]
+    private var showsCar = false
+    /// What the head unit's dashboard shows now; nil if it isn't in front there.
+    private(set) var watching: HeadUnitMessage.Watching?
+    /// A Runs screen is open, so the accelerometer is on.
+    private var isTiming = false
+    var showsRuns = false { didSet { updateDemand() } }
 
     @ObservationIgnored private let link = AdapterLink()
     @ObservationIgnored private let headUnit = HeadUnitLink()
@@ -72,6 +83,7 @@ final class DashModel {
     @ObservationIgnored private var tripsSavedAt = Date.now
     @ObservationIgnored private var gears = GearEstimator()
     @ObservationIgnored private var filter = WarningFilter()
+    @ObservationIgnored private var sentPage = Data()
 
     private init() {
         tires = Self.load("tires") ?? [:]
@@ -80,6 +92,7 @@ final class DashModel {
         engine = Self.load("engine")
         trips = Self.load("trips") ?? TripBook()
         speedResults = Self.load("speedResults") ?? []
+        isRecording = Self.load("recording") ?? false
         let saved: [Readout] = Self.load("slots") ?? []
         slots = saved.count == 4 ? saved : [.rpm, .coolant, .trans, .volts]
         runs.bestZeroTo60 = Self.load("best0-60")
@@ -90,6 +103,8 @@ final class DashModel {
         link.onReady = { MainActor.assumeIsolated { DashModel.shared.startSession() } }
         link.onBytes = { bytes in MainActor.assumeIsolated { DashModel.shared.session?.received(bytes) } }
         link.onLost = { MainActor.assumeIsolated { DashModel.shared.endSession() } }
+        headUnit.onOpen = { MainActor.assumeIsolated { DashModel.shared.greet() } }
+        headUnit.onLost = { MainActor.assumeIsolated { DashModel.shared.watch(nil) } }
         headUnit.onMessage = { message in MainActor.assumeIsolated { DashModel.shared.received(message) } }
     }
 
@@ -123,8 +138,11 @@ final class DashModel {
         switch event {
         case .value(let readout, let value):
             note("Live")
-            values[readout] = (value, now)
-            derive(from: readout, value, now)
+            var fresh = [readout: value]
+            derive(from: readout, value, now, into: &fresh)
+            store(fresh, now)
+            // A run is over in seconds, so its times don't wait for the next tick.
+            if readout == .speed, watching?.page == "runs" { sendPage() }
         case .tire(let wheel, let psi): tires[wheel] = TireReading(psi: psi, at: now)
         case .engineStatus(let status): engine = Dated(value: status, at: now)
         case .scanProgress(let text): scanProgress = text
@@ -133,14 +151,87 @@ final class DashModel {
             scan = Dated(value: reports, at: now)
             log("Scanned \(reports.count) modules, \(reports.reduce(0) { $0 + $1.codes.count }) codes")
         case .speed(let interval, let rate):
-            speedResults.append("\(interval) ms: \(rate.formatted(.number.precision(.fractionLength(1)))) values a second")
+            speedResults.append((interval.map { "Streaming, \($0) ms: " } ?? "Asking: ") + "\(rate.formatted(.number.precision(.fractionLength(1)))) values a second")
             log("Speed test, " + speedResults.last!)
-        case .speedTested(let best):
+        case .speedTested(let interval, let asks):
             isTestingSpeed = false
-            save(best, "interval")
-            speedResults.append("Using \(best) ms")
-            log("Speed test: using \(best) ms")
+            save(interval, "interval")
+            save(asks, "asks")
+            speedResults.append(asks ? "Using: asking" : "Using: streaming, \(interval) ms")
+            log("Speed test, " + speedResults.last!)
         }
+    }
+
+    /// Keeps new values and passes on the ones the dashboard shows, right away.
+    private func store(_ fresh: [Readout: Double], _ now: Date) {
+        for (readout, value) in fresh { values[readout] = (value, now) }
+        guard let watched = watching?.readouts else { return }
+        let news = fresh.filter { watched.contains($0.key) }
+        if !news.isEmpty { headUnit.send(HeadUnitLine.values(news)) }
+    }
+
+    // MARK: What to read
+
+    func show(_ readouts: [Readout]) {
+        for r in readouts { shownOnPhone[r, default: 0] += 1 }
+        updateDemand()
+    }
+
+    func hide(_ readouts: [Readout]) {
+        for r in readouts { shownOnPhone[r] = max((shownOnPhone[r] ?? 0) - 1, 0) }
+        updateDemand()
+    }
+
+    func showCar(_ isShown: Bool) {
+        showsCar = isShown
+        updateDemand()
+    }
+
+    /// Only what someone can see is asked for: the dashboard if it's in front on the head unit, else the CarPlay tile,
+    /// plus the phone's own screen while the app is open.
+    private func updateDemand() {
+        var shown = watching?.readouts ?? Set(slots)
+        if isInFront { shown.formUnion(shownOnPhone.filter { $0.value > 0 }.keys) }
+        let timing = (isInFront && showsRuns) || watching?.page == "runs"
+        if timing != isTiming {
+            isTiming = timing
+            if timing { startMotion() } else { motion.stopDeviceMotionUpdates() }
+        }
+        session?.demand = Readout.demand(for: shown, recording: isRecording)
+        // Reading them takes half a minute, so not while someone waits at a stop to start a run.
+        session?.wantsTires = (isInFront && showsCar) || watching?.page == "car" || (isRecording && !timing)
+    }
+
+    /// The dashboard came to the front, changed its page or went away.
+    private func watch(_ new: HeadUnitMessage.Watching?) {
+        guard new != watching else { return }
+        watching = new
+        updateDemand()
+        guard let new else { return }
+        // Fill the page at once with what's known; fresh values follow.
+        let known = new.readouts.reduce(into: [Readout: Double]()) { $0[$1] = value($1) }
+        if !known.isEmpty { headUnit.send(HeadUnitLine.values(known)) }
+        sendStatus()
+        sentPage = Data()
+        sendPage()
+    }
+
+    /// The head unit just connected.
+    private func greet() {
+        headUnit.send(HeadUnitLine.catalog())
+        sendStatus()
+    }
+
+    private func sendStatus() {
+        headUnit.send(HeadUnitLine.status(status, live: isLive, warnings: warnings.map { "\($0.title): \($0.detail)" }))
+    }
+
+    private func sendPage() {
+        guard let page = watching?.page, let sections = sections(for: page) else { return }
+        let line = HeadUnitLine.page(page, sections)
+        guard line != sentPage else { return }
+        sentPage = line
+        headUnit.send(line)
     }
 
     func testSpeed() {
@@ -150,7 +241,8 @@ final class DashModel {
         session.requestSpeedTest()
     }
 
-    private func derive(from readout: Readout, _ value: Double, _ now: Date) {
+    private func derive(from readout: Readout, _ value: Double, _ now: Date, into fresh: inout [Readout: Double]) {
+        func latest(_ r: Readout) -> Double? { fresh[r] ?? self.value(r) }
         switch readout {
         case .speed:
             runs.add(mph: value, at: now.timeIntervalSinceReferenceDate)
@@ -158,17 +250,23 @@ final class DashModel {
             if runs.bestFiveTo60 != Self.load("best5-60") { save(runs.bestFiveTo60, "best5-60") }
         case .maf:
             let power = value * 1.25   // a gasoline engine makes roughly this much per g/s of air
-            values[.power] = (power, now)
-            if let rpm = self.value(.rpm), rpm > 900 { values[.torque] = (power * 5252 / rpm, now) }
-            if let mph = self.value(.speed), mph > 2 { values[.mpgNow] = (min(mph / max(trips.fuelRate(maf: value), 0.01), 99.9), now) }
+            fresh[.power] = power
+            if let rpm = latest(.rpm), rpm > 900 { fresh[.torque] = power * 5252 / rpm }
+            if let mph = latest(.speed), mph > 2 { fresh[.mpgNow] = min(mph / max(trips.fuelRate(maf: value), 0.01), 99.9) }
         default: break
         }
-        if readout == .speed || readout == .rpm, let rpm = self.value(.rpm), let mph = self.value(.speed) {
-            values[.gear] = gears.update(rpm: rpm, mph: mph).map { (Double($0), now) }
+        if readout == .speed || readout == .rpm, let rpm = latest(.rpm), let mph = latest(.speed) {
+            if let gear = gears.update(rpm: rpm, mph: mph) { fresh[.gear] = Double(gear) } else { values[.gear] = nil }
         }
     }
 
     private func received(_ message: HeadUnitMessage) {
+        switch message.action {
+        case .scan: return scanCodes()
+        case .tires: return readTires()
+        case nil: break
+        }
+        watch(message.watching)
         guard let state = message.climate else { return }
         let at = Date.now - (message.age ?? 0)
         // The same report comes every 5 seconds; its age is only whole seconds.
@@ -177,9 +275,11 @@ final class DashModel {
 
     fileprivate func received(_ fix: CLLocation) {
         let now = Date.now
-        if fix.speed >= 0 { values[.gpsSpeed] = (fix.speed * 2.236936, now) }
-        if fix.verticalAccuracy > 0 { values[.altitude] = (fix.altitude * 3.28084, now) }
-        if fix.course >= 0, fix.speed > 1 { values[.heading] = (fix.course, now) }
+        var fresh: [Readout: Double] = [:]
+        if fix.speed >= 0 { fresh[.gpsSpeed] = fix.speed * 2.236936 }
+        if fix.verticalAccuracy > 0 { fresh[.altitude] = fix.altitude * 3.28084 }
+        if fix.course >= 0, fix.speed > 1 { fresh[.heading] = fix.course }
+        store(fresh, now)
     }
 
     /// Once a second: trips, warnings and the CarPlay tile.
@@ -187,14 +287,18 @@ final class DashModel {
         let now = Date.now
         let seconds = now.timeIntervalSince(lastTick)
         lastTick = now
-        // The engine is running and the data isn't paused.
-        if seconds < 5, let rpm = value(.rpm), let mph = value(.speed) {
-            trips.add(at: now, seconds: seconds, mph: mph, maf: value(.maf, within: 5) ?? 0, rpm: rpm, fuel: value(.fuel))
-            values[.mpgDrive] = trips.drive.mpg.map { ($0, now) }
-            values[.range] = trips.range(fuel: value(.fuel)).map { ($0, now) }
+        // Only while all three are being read; distance without fuel would give a wrong economy.
+        if seconds < 5, let rpm = value(.rpm, within: 8), let mph = value(.speed, within: 8), let maf = value(.maf, within: 8) {
+            trips.add(at: now, seconds: seconds, mph: mph, maf: maf, rpm: rpm, fuel: value(.fuel))
             if now.timeIntervalSince(tripsSavedAt) > 30 { saveTrips() }
         }
+        var known: [Readout: Double] = [:]
+        if isLive { known[.mpgDrive] = trips.drive.mpg }
+        known[.range] = trips.range(fuel: value(.fuel))
+        store(known, now)
+
         headUnitConnected = headUnit.isConnected
+        if !headUnitConnected { watch(nil) }
 
         // Not from a status saved on an earlier drive.
         let engineLight = engine.map { $0.value.lightOn && now.timeIntervalSince($0.at) < 16 * 60 } ?? false
@@ -203,6 +307,10 @@ final class DashModel {
         let new = active.filter { w in !warnings.contains { $0.id == w.id } }
         warnings = active
         new.forEach { log("Warning: \($0.title), \($0.detail)") }
+        if watching != nil {
+            sendStatus()
+            sendPage()
+        }
         await updateActivity(alert: new.first)
 
         if now.timeIntervalSince(lastData) > Self.idleLimit {
@@ -218,10 +326,10 @@ final class DashModel {
 
     // MARK: Buttons
 
-    func readTires() { session?.requestService() }
+    func readTires() { session?.requestTires() }
 
     func scanCodes() {
-        guard let session else { return }
+        guard let session, scanProgress == nil else { return }
         scanProgress = "Starting"
         session.requestScan()
     }
@@ -316,11 +424,10 @@ final class DashModel {
         note("Connecting to the car")
         sessionTask = Task {
             while !Task.isCancelled {
-                let session = Session(interval: Self.load("interval") ?? 50, write: link.send) { [weak self] in self?.handle($0) }
-                session.favorites = slots
-                session.focus = isTiming
+                let session = Session(interval: Self.load("interval") ?? 50, asks: Self.load("asks"), write: link.send) { [weak self] in self?.handle($0) }
                 session.isBusy = { [weak self] in self?.runs.isRunning ?? false }
                 self.session = session
+                updateDemand()
                 do { try await session.run() } catch {
                     if Task.isCancelled { return }
                     scanProgress = nil

@@ -69,17 +69,50 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(bad.monitors.filter { !$0.isComplete }.map(\.name), ["EVAP"])
     }
 
-    @MainActor func testEveryReadoutGetsItsTurnAndTheListFitsOneWrite() {
+    func testOnlyWhatIsShownIsAskedFor() {
+        XCTAssertEqual(Readout.demand(for: []), [:])
+        XCTAssertEqual(Readout.demand(for: [.rpm, .coolant, .trans, .volts]), [.rpm: 0, .coolant: 10, .trans: 10, .volts: 5])
+        XCTAssertEqual(Readout.demand(for: [.gear, .range, .heading]), [.rpm: 0, .speed: 0, .fuel: 30])
+        XCTAssertEqual(Readout.demand(for: [.mpgDrive, .speed]), [.speed: 0, .rpm: 4, .maf: 4])
+        XCTAssertEqual(Readout.demand(for: [.volts], recording: true), [.rpm: 4, .speed: 4, .maf: 4, .volts: 5, .coolant: 30, .fuel: 30])
+    }
+
+    @MainActor func testSlowSensorsOnlyJoinWhenDue() {
         let available = Readout.allCases.filter { $0.pid != nil }
-        var seen: Set<Readout> = []
-        for round in 0..<12 {
-            let list = Session.window(round, available: available, favorites: [.coolant, .volts, .fuel, .load], focused: false)
-            XCTAssertTrue(Set(list).isSuperset(of: [.rpm, .speed, .maf, .coolant, .volts]))
-            XCTAssertEqual(Set(list).count, list.count)   // the adapter drops duplicates
-            XCTAssertLessThanOrEqual(Command.setPids(list.compactMap(\.pid)).bytes.count, 20)
-            seen.formUnion(list)
+        let demand: [Readout: TimeInterval] = [.rpm: 0, .speed: 0, .volts: 5, .coolant: 10, .fuel: 30]
+        var askedAt: [Readout: TimeInterval] = [:]
+        var counts: [Readout: Int] = [:]
+        var changes = 0
+        var before: [Readout] = []
+        for step in 0..<300 {   // a minute at 5 requests a second
+            let list = Session.nextList(demand, available: available, askedAt: askedAt, now: Double(step) / 5)
+            for r in list { askedAt[r] = Double(step) / 5; counts[r, default: 0] += 1 }
+            if list != before { changes += 1 }
+            before = list
         }
-        XCTAssertEqual(seen, Set(available))
+        XCTAssertEqual(counts[.rpm], 300)
+        XCTAssertEqual(counts[.speed], 300)
+        XCTAssertEqual(counts[.volts], 12)
+        XCTAssertTrue((6...10).contains(counts[.coolant]!), "\(counts)")
+        XCTAssertTrue((2...4).contains(counts[.fuel]!), "\(counts)")
+        XCTAssertEqual(changes, 24)   // the slow ones share their list changes
+        XCTAssertEqual(Set(counts.keys), Set(demand.keys))
+        XCTAssertEqual(Session.nextList(demand, available: available, askedAt: [:], now: 0, isBusy: true), [.rpm, .speed])
+        XCTAssertEqual(Session.nextList([:], available: available, askedAt: [:], now: 0), [.rpm])
+    }
+
+    @MainActor func testBigPagesTakeTurnsAndEveryListFitsOneWrite() {
+        let available = Readout.allCases.filter { $0.pid != nil }
+        for demand in [Readout.demand(for: Set(Readout.allCases)), Dictionary(uniqueKeysWithValues: available.map { ($0, 10) })] {
+            var askedAt: [Readout: TimeInterval] = [:]
+            for step in 1...12 {
+                let list = Session.nextList(demand, available: available, askedAt: askedAt, now: Double(step))
+                XCTAssertEqual(Set(list).count, list.count)   // the adapter drops duplicates
+                XCTAssertLessThanOrEqual(Command.setPids(list.compactMap(\.pid)).bytes.count, 20)
+                for r in list { askedAt[r] = Double(step) }
+            }
+            XCTAssertEqual(Set(askedAt.keys), Set(available))
+        }
     }
 
     /// Answers like the adapter did in the captures.
@@ -87,12 +120,13 @@ final class ProtocolTests: XCTestCase {
         var session: Session!
         var sent: [UInt8] = []
         var carAnswers = true
-        var pids: UInt8 = 0
-        /// Streams rpm at the requested interval, but below 20 ms only repeats old readings.
+        var pids: [UInt8] = []
+        var lists: [[UInt8]] = []
         var stream: Task<Void, Never>?
         var interval: UInt8 = 0
         var reading: UInt8 = 0
-        var streamsContinuously = false
+        /// Whether asking for a list gives every sensor on it, or only the first.
+        var answersWholeList = true
         let hex: (String) -> [UInt8]
         init(hex: @escaping (String) -> [UInt8]) { self.hex = hex }
 
@@ -101,13 +135,22 @@ final class ProtocolTests: XCTestCase {
             return body + [checksum(body)]
         }
 
+        private func value(_ pid: UInt8) -> [UInt8] {
+            reading &+= 1
+            let data: [UInt8] = pid == 0x0C ? [0x0A, reading] : pid == 0x05 ? [0x71] : [0, 0]
+            return frame(0x46, [0x01, pid] + data)
+        }
+
+        /// Like the real one: goes round the list with a pause after each round.
         private func keepStreaming() {
             stream = Task {
                 while true {
-                    try? await Task.sleep(for: .milliseconds(Int(interval)))
-                    if Task.isCancelled { return }
-                    if interval >= 20 { reading &+= 1 }
-                    session.received(frame(0x46, [0x01, 0x0C, 0x0A, reading]))
+                    for pid in pids {
+                        try? await Task.sleep(for: .milliseconds(Int(interval) / 5))
+                        if Task.isCancelled { return }
+                        session.received(value(pid))
+                    }
+                    try? await Task.sleep(for: .milliseconds(60))
                 }
             }
         }
@@ -121,13 +164,13 @@ final class ProtocolTests: XCTestCase {
             case 0x48: reply = hex(carAnswers ? "DD 49 02 00 C1 00 E9" : "DD 49 02 00 C2 05 EF")
             case 0x41: reply = hex("DA 42 28 00 01 03 04 05 06 07 08 09 0C 0D 0E 0F 10 11 13 15 19 1C 1F 21 2E 2F 30 31 32 33 34 38 3C 3D 41 42 43 44 45 46 47 49 4A 4C 26")
             case 0x43: reply = hex("DD 44 02 00 C1 00 E4")
-            case 0x42: pids = bytes[6]; interval = bytes[3]; reply = hex("DD 43 02 00 C1 00 E3")
-            case 0x45: reply = frame(0x46, [0x01, pids] + hex("81 07 E5 00"))
+            case 0x42: pids = Array(bytes[6..<(3 + Int(bytes[2]))]); lists.append(pids); interval = bytes[3]; reply = hex("DD 43 02 00 C1 00 E3")
+            case 0x45 where pids == [0x01]: reply = frame(0x46, [0x01, 0x01] + hex("81 07 E5 00"))
+            case 0x45: reply = pids.prefix(answersWholeList ? pids.count : 1).flatMap { value($0) }
             case 0x46:
                 reply = hex("DD 47 02 00 C1 00 E7")
                 stream?.cancel()
-                if bytes[3] == 1, streamsContinuously { keepStreaming() }
-                if bytes[3] == 1 { reply += hex("DA 46 04 00 01 0C 0A 20 5B DA 46 03 00 01 05 71 9A") }
+                if bytes[3] == 1 { keepStreaming() }
             case 0x61 where bytes[3] == 0x2B: reply = hex("DA 62 02 00 5B 04 9D")
             case 0x61 where bytes[3] == 0x2F: reply = frame(0x62, [0xE7, 0x07])
             case 0x61: reply = hex("DD 62 02 00 C2 05 08")
@@ -147,27 +190,36 @@ final class ProtocolTests: XCTestCase {
         }
     }
 
-    @MainActor private func play(_ adapter: FakeAdapter, scan: Bool = false) async -> (Error?, [Session.Event]) {
+    @MainActor private func play(_ adapter: FakeAdapter, asks: Bool = true, scan: Bool = false) async -> (Error?, [Session.Event]) {
         var events: [Session.Event] = []
+        var gotTrans = false
         var timing = Session.Timing()
-        timing.window = .milliseconds(20)
-        timing.firstService = .milliseconds(10)
+        timing.firstService = .milliseconds(100)
         timing.stall = .milliseconds(300)
         timing.poll = .milliseconds(5)
-        adapter.session = Session(timing: timing, write: adapter.write) { event in
+        adapter.session = Session(timing: timing, asks: asks, write: adapter.write) { event in
             events.append(event)
             if case .scanned = event { adapter.session.close() }
-            if !scan, case .engineStatus = event { adapter.session.close() }
+            if case .value(.trans, _) = event { gotTrans = true }
+            if !scan, gotTrans, case .engineStatus = event { adapter.session.close() }
         }
+        adapter.session.demand = Readout.demand(for: [.rpm, .coolant, .trans])
+        adapter.session.wantsTires = true
         if scan { adapter.session.requestScan() }
+        defer { adapter.stream?.cancel() }
         do { try await adapter.session.run() } catch { return (error, events) }
         return (nil, events)
     }
 
     @MainActor func testSessionReadsLiveValuesTiresAndEngineLight() async {
+        for asks in [true, false] { await checkLiveValuesTiresAndEngineLight(asks: asks) }
+    }
+
+    @MainActor private func checkLiveValuesTiresAndEngineLight(asks: Bool) async {
         let adapter = FakeAdapter(hex: hex)
-        let (error, events) = await play(adapter)
+        let (error, events) = await play(adapter, asks: asks)
         XCTAssertEqual(error as? Session.Failure, .linkLost)
+        XCTAssertEqual(adapter.lists.first { $0 != [0x01] }, [0x0C, 0x05])   // nothing but what was asked for
         var values: [Readout: Double] = [:]
         var tires: [Wheel: Double] = [:]
         var light: Bool?
@@ -179,7 +231,7 @@ final class ProtocolTests: XCTestCase {
             default: break
             }
         }
-        XCTAssertEqual(values[.rpm], 648)
+        XCTAssertEqual(values[.rpm]!, 672, accuracy: 32)
         XCTAssertEqual(values[.coolant]!, 163.4, accuracy: 0.01)
         XCTAssertEqual(values[.trans]!, 178.14, accuracy: 0.01)   // what the official app showed for these bytes
         XCTAssertEqual(tires, [.leftFront: 35.75])                // the sleeping sensors are left out, not zero
@@ -193,30 +245,34 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(reports.map { $0.codes.map(\.code) }, [[], ["B11E8"]])
     }
 
-    @MainActor func testSpeedTestKeepsTheFastestSettingWithFreshReadings() async {
-        let adapter = FakeAdapter(hex: hex)
-        adapter.streamsContinuously = true
-        var timing = Session.Timing()
-        timing.poll = .milliseconds(5)
-        timing.speedWarmUp = .milliseconds(50)
-        timing.speedTrial = .milliseconds(500)
-        var rates: [UInt8: Double] = [:]
-        var best: UInt8?
-        adapter.session = Session(timing: timing, write: adapter.write) { event in
-            switch event {
-            case .speed(let interval, let rate): rates[interval] = rate
-            case .speedTested(let interval):
-                best = interval
-                adapter.session.close()
-            default: break
+    /// On the first drive both ways of reading are compared, and the better one is used from then on.
+    @MainActor func testPicksTheFasterWayOfReading() async {
+        for answersWholeList in [true, false] {
+            let adapter = FakeAdapter(hex: hex)
+            adapter.answersWholeList = answersWholeList
+            var timing = Session.Timing()
+            timing.poll = .milliseconds(5)
+            timing.speedWarmUp = .milliseconds(50)
+            timing.speedTrial = .milliseconds(700)
+            var chosen: Bool?
+            var rates: [String] = []
+            var after = 0
+            adapter.session = Session(timing: timing, write: adapter.write) { event in
+                switch event {
+                case .speed(let interval, let rate): rates.append("\(interval ?? 0): \(rate)")
+                case .speedTested(_, let asks): chosen = asks
+                case .value where chosen != nil:
+                    after += 1
+                    if after == 20 { adapter.session.close() }
+                default: break
+                }
             }
+            adapter.session.demand = [.rpm: 0, .speed: 0, .volts: 5]
+            do { try await adapter.session.run() } catch { XCTAssertEqual(error as? Session.Failure, .linkLost) }
+            adapter.stream?.cancel()
+            XCTAssertEqual(chosen, answersWholeList, "\(rates)")
+            XCTAssertEqual(rates.count, 2)
         }
-        adapter.session.requestSpeedTest()
-        do { try await adapter.session.run() } catch { XCTAssertEqual(error as? Session.Failure, .linkLost) }
-        adapter.stream?.cancel()
-        XCTAssertEqual(Set(rates.keys), [50, 30, 20, 10])
-        XCTAssertGreaterThan(rates[10]!, rates[20]!)
-        XCTAssertEqual(best, 20, "\(rates)")   // 10 ms sends more, but only repeats
     }
 
     @MainActor func testSessionReportsIgnitionOffAndLostLink() async {
@@ -368,6 +424,18 @@ final class PerformanceTests: XCTestCase {
 }
 
 final class CarStateTests: XCTestCase {
+    /// DashTest on the Android side parses exactly these lines.
+    func testDashboardLines() throws {
+        func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }
+        XCTAssertEqual(text(HeadUnitLine.values([.rpm: 1648.25, .heading: 90, .maf: .nan])), #"{"values":{"heading":"E","rpm":1648.25}}"# + "\n")
+        XCTAssertEqual(text(HeadUnitLine.page("car", [PanelSection("Codes", [["P0456", "EVAP"]], action: .scan, button: "Scan")])),
+                       #"{"page":"car","sections":[{"action":"scan","button":"Scan","rows":[["P0456","EVAP"]],"title":"Codes"}]}"# + "\n")
+        XCTAssertEqual(text(HeadUnitLine.status("Live", live: true, warnings: ["Engine hot"])), #"{"live":true,"status":"Live","warnings":["Engine hot"]}"# + "\n")
+        XCTAssertTrue(text(HeadUnitLine.catalog()).contains(#"{"decimals":0,"group":"Driving","id":"rpm","maxAge":5,"name":"RPM","unit":"rpm"}"#))
+        let object = try JSONSerialization.jsonObject(with: HeadUnitLine.catalog()) as? [String: [Any]]
+        XCTAssertEqual(object?["catalog"]?.count, Readout.allCases.count)
+    }
+
     func testWarnings() {
         let now = Date.now
         func check(_ values: [Readout: Double], tire: Double = 35, age: TimeInterval = 60) -> [String] {
@@ -397,6 +465,12 @@ final class CarStateTests: XCTestCase {
         XCTAssertEqual(message?.age, 12)
         XCTAssertNil(HeadUnitMessage(line: Data(#"{"climate":null}"#.utf8))?.climate)
         XCTAssertNil(HeadUnitMessage(line: Data("nonsense".utf8)))
+        // The dashboard is in front. Exactly what StateServerTest expects.
+        let watching = HeadUnitMessage(line: Data(#"{"climate":null,"watching":{"page":"drive","ids":["rpm","speed","unknown"]}}"#.utf8))?.watching
+        XCTAssertEqual(watching?.page, "drive")
+        XCTAssertEqual(watching?.readouts, [.rpm, .speed])
+        XCTAssertEqual(HeadUnitMessage(line: Data(#"{"action":"scan"}"#.utf8))?.action, .scan)
+        XCTAssertNil(HeadUnitMessage(line: Data(#"{"action":"erase"}"#.utf8)))
         XCTAssertEqual(HeadUnit.address(phone: 0xC0A8_2B17, mask: 0xFFFF_FF00), "192.168.43.1")
         XCTAssertNil(HeadUnit.address(phone: 0xC0A8_2B01, mask: 0xFFFF_FF00))
     }

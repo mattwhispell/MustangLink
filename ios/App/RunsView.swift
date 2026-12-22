@@ -29,17 +29,17 @@ struct RunsView: View {
                 } header: {
                     Text("G-meter")
                 }
-                Section { ReadoutGrid(model: model, readouts: [.speed, .rpm, .gear, .power, .torque, .throttle]) }
+                Section { ReadoutGrid(model: model, readouts: [.speed, .rpm, .gear]) }
                 Section {
                     Button("Clear times and peaks") { model.clearRuns(andBests: false) }
                     Button("Clear best times too", role: .destructive) { model.clearRuns(andBests: true) }
                 } footer: {
-                    Text("Only for a closed course. While this screen is open, speed updates about twice as often and the other sensors less.")
+                    Text("Only for a closed course.")
                 }
             }
             .navigationTitle("Runs")
-            .onAppear { model.isTiming = true }
-            .onDisappear { model.isTiming = false }
+            .onAppear { model.showsRuns = true }
+            .onDisappear { model.showsRuns = false }
         }
     }
 

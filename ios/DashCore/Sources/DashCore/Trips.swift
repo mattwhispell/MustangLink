@@ -24,6 +24,21 @@ public struct TripTotals: Codable, Equatable, Sendable {
     /// Nil while too little was driven to say.
     public var mpg: Double? { gallons < 0.005 || miles < 0.12 ? nil : miles / gallons }
     public var averageMph: Double? { movingSeconds > 10 ? miles / (movingSeconds / 3600) : nil }
+
+    /// Name and value pairs for the screens.
+    public var rows: [[String]] {
+        func number(_ value: Double?, _ digits: Int, _ unit: String) -> String {
+            value.map { ($0.formatted(.number.precision(.fractionLength(digits)).grouping(.never)) + " " + unit).trimmingCharacters(in: .whitespaces) } ?? "–"
+        }
+        return [
+            ["Distance", number(miles, 1, "mi")],
+            ["Economy", number(mpg, 1, "mpg")],
+            ["Fuel used", number(gallons, 2, "gal")],
+            ["Moving", Duration.seconds(movingSeconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))],
+            ["Average, top speed", number(averageMph, 0, "") + " / " + number(maxMph, 0, "mph")],
+            ["Highest rpm", number(maxRpm, 0, "")],
+        ]
+    }
 }
 
 /// This drive, since the last fill-up, trip A, and the last 20 drives. The fuel used comes from the airflow and is

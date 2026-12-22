@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Only to answer the iPhone over the head unit's own Wi-Fi (StateServer). -->
+    <!-- Only to talk with the iPhone over the head unit's own Wi-Fi (StateServer). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application

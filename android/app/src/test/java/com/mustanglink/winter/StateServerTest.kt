@@ -12,8 +12,10 @@ class StateServerTest {
     /** The iPhone app's testHeadUnitMessages parses exactly this line. */
     @Test fun messageFormat() {
         assertEquals("""{"climate":{"ac":true,"recirculation":false,"fan":7,"setF":409.0,"frontDefrost":true,"rearDefrost":true},"age":12}""" + "\n",
-            StateServer.message(climate to 1_000L, 13_900L))
-        assertEquals("{\"climate\":null}\n", StateServer.message(null, 0))
+            StateServer.message(climate to 1_000L, 13_900L, null))
+        assertEquals("{\"climate\":null}\n", StateServer.message(null, 0, null))
+        assertEquals("""{"climate":null,"watching":{"page":"drive","ids":["rpm","speed"]}}""" + "\n",
+            StateServer.message(null, 0, StateServer.Watching("drive", listOf("rpm", "speed"))))
         assertEquals("Fan 7, HI, A/C, front defrost, rear defrost", climate.toString())
     }
 
@@ -27,7 +29,15 @@ class StateServerTest {
             val lines = it.getInputStream().bufferedReader()
             assertEquals("{\"climate\":null}", lines.readLine())
             ClimateMemory.store("41 01 61 78 50 11 BC 02".split(" ").map { b -> b.toInt(16).toByte() }.toByteArray())
-            assertEquals("""{"climate":{"ac":false,"recirculation":false,"fan":7,"setF":70.0,"frontDefrost":true,"rearDefrost":true},"age":0}""", lines.readLine())
+            val climate = """{"climate":{"ac":false,"recirculation":false,"fan":7,"setF":70.0,"frontDefrost":true,"rearDefrost":true},"age":0"""
+            assertEquals("$climate}", lines.readLine())
+            StateServer.watching = StateServer.Watching("car", emptyList())
+            assertEquals("""$climate,"watching":{"page":"car","ids":[]}}""", lines.readLine())
+            StateServer.ask("scan")
+            assertEquals("""{"action":"scan"}""", lines.readLine())
+            it.getOutputStream().write("""{"values":{"rpm":1648.25}}""".plus("\n").toByteArray())
+            repeat(50) { if (Dash.value("rpm") == null) Thread.sleep(20) }
+            assertEquals(1648.25, Dash.value("rpm")?.number)
         }
     }
 

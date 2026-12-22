@@ -22,6 +22,45 @@ public enum Readout: String, CaseIterable, Codable, Identifiable, Sendable {
     public var unit: String { spec.unit }
     public var group: Group { spec.group }
 
+    /// Seconds between readings while it's on screen; 0 = as often as possible.
+    var refresh: TimeInterval {
+        switch self {
+        case .volts, .fuelSystem, .purge, .evapPressure, .catalyst1, .catalyst2: 5
+        case .coolant, .intake, .longTrim1, .longTrim2, .trans: 10
+        case .fuel, .outside, .runTime: 30
+        case .barometer, .warmUps, .milesWithLight, .milesSinceClear: 60
+        default: 0
+        }
+    }
+
+    /// What the car has to be asked for, and how often, to show these.
+    public static func demand(for shown: Set<Readout>, recording: Bool = false) -> [Readout: TimeInterval] {
+        var demand: [Readout: TimeInterval] = [:]
+        func add(_ readouts: [Readout], every: TimeInterval? = nil) {
+            for r in readouts { demand[r] = min(demand[r] ?? .infinity, every ?? r.refresh) }
+        }
+        for readout in shown {
+            switch readout {
+            case .gear: add([.rpm, .speed])
+            case .power: add([.maf])
+            case .torque: add([.maf, .rpm])
+            case .mpgNow: add([.maf, .speed])
+            case .mpgDrive: add(tripSources, every: 4)
+            case .range: add([.fuel])
+            case .gpsSpeed, .altitude, .heading: break
+            default: add([readout])
+            }
+        }
+        if recording {
+            add(tripSources, every: 4)
+            add([.coolant, .volts, .fuel], every: 30)
+        }
+        return demand
+    }
+
+    /// Distance and fuel used are added up from these.
+    private static let tripSources: [Readout] = [.rpm, .speed, .maf]
+
     /// Older values are hidden rather than shown as if they were current.
     public var maxAge: TimeInterval {
         switch self {
@@ -30,6 +69,10 @@ public enum Readout: String, CaseIterable, Codable, Identifiable, Sendable {
         default: 6 * 60
         }
     }
+
+    /// Shown as a word rather than a number.
+    public var isText: Bool { self == .heading || self == .fuelSystem }
+    public var decimals: Int { spec.decimals }
 
     public func text(_ value: Double) -> String {
         switch self {
