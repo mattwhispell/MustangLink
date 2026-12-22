@@ -14,7 +14,9 @@ The gauges are a Live Activity, which CarPlay shows without the special approval
 
 ## Get the apps
 
-Every push builds them on GitHub: open **Actions**, pick the latest run and download the file under *Artifacts*.
+- **iPhone:** on [codemagic.io](https://codemagic.io/apps), start the *iPhone app* workflow for MustangLink and download
+  `MustangLink.ipa` when it's done.
+- **Dynavin:** every push builds it on GitHub. Open **Actions**, pick the latest run and download `WinterMode.apk`.
 
 ## Set up the head unit
 

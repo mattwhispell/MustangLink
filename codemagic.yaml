@@ -1,0 +1,67 @@
+# iPhone builds, started by hand on codemagic.io (250 free minutes a month). GitHub builds the Android app; its free
+# Macs were too often unavailable.
+workflows:
+  iphone-app:
+    name: iPhone app
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    working_directory: ios
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Test the adapter protocol
+        script: swift test --package-path DashCore
+      - name: Generate the Xcode project
+        script: |
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+      - name: Build
+        # Unsigned: Sideloadly or AltStore signs it with your own Apple ID when it installs.
+        script: |
+          xcodebuild build -quiet -scheme MustangLink -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Package
+        script: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/MustangLink.app Payload/
+          test -d Payload/MustangLink.app/PlugIns/MustangLinkWidget.appex
+          zip -qry MustangLink.ipa Payload
+    artifacts:
+      - ios/MustangLink.ipa
+
+  # Runs the app with made-up data and takes pictures of every screen.
+  iphone-screenshots:
+    name: iPhone screenshots
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    working_directory: ios
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Generate the Xcode project
+        script: |
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+      - name: Build
+        script: |
+          xcodebuild build -quiet -scheme MustangLink -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Take the pictures
+        script: |
+          set -eo pipefail
+          mkdir screenshots
+          xcrun simctl list devices available > devices.txt
+          phone=$(grep -m1 -E 'iPhone 1[67] Pro \(' devices.txt | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/MustangLink.app
+          for screen in sensors trips runs car drive; do
+            xcrun simctl launch --terminate-running-process "$phone" com.mustanglink.app --start -screen $screen
+            sleep 12
+            xcrun simctl io "$phone" screenshot screenshots/$screen.png
+          done
+          xcrun simctl launch "$phone" com.apple.Preferences
+          sleep 8
+          xcrun simctl io "$phone" screenshot screenshots/dynamic-island.png
+          xcrun simctl spawn "$phone" launchctl list | grep com.mustanglink.app
+    artifacts:
+      - ios/screenshots/*.png
