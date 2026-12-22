@@ -17,7 +17,7 @@ struct CarView: View {
     }
 
     private func seen(_ date: Date) -> String {
-        "\(date.formatted(date: .abbreviated, time: .shortened)), \(date.formatted(.relative(presentation: .named)))"
+        "\(date.formatted(.dateTime.month().day().hour().minute())), \(date.formatted(.relative(presentation: .named)))"
     }
 
     private var climate: some View {

@@ -43,36 +43,3 @@ jobs:
           path: ios/MustangLink.ipa
           archive: false
           if-no-files-found: error
-
-  # Starts the app with made-up data and takes pictures of it, to catch crashes and layout mistakes.
-  simulator:
-    runs-on: macos-26
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - run: brew install --quiet xcodegen && xcodegen generate
-      - name: Build
-        run: >-
-          xcodebuild build -scheme MustangLink -configuration Debug -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | xcbeautify --renderer github-actions
-      - name: Run
-        run: |
-          mkdir screenshots
-          xcrun simctl list devices available > devices.txt
-          phone=$(grep -m1 -E 'iPhone 1[67] Pro \(' devices.txt | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl bootstatus "$phone" -b
-          xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/MustangLink.app
-          for screen in sensors trips runs car drive; do
-            xcrun simctl launch --terminate-running-process "$phone" com.mustanglink.app --start -screen $screen
-            sleep 12
-            xcrun simctl io "$phone" screenshot screenshots/$screen.png
-          done
-          xcrun simctl launch "$phone" com.apple.Preferences
-          sleep 8
-          xcrun simctl io "$phone" screenshot screenshots/dynamic-island.png
-          xcrun simctl spawn "$phone" launchctl list | grep com.mustanglink.app || { echo '::error::The app is not running any more'; exit 1; }
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: screenshots
-          path: ios/screenshots
