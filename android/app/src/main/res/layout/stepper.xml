@@ -7,10 +7,10 @@
 
     <Button
         android:id="@+id/less"
-        android:layout_width="56dp"
-        android:layout_height="52dp"
+        android:layout_width="80dp"
+        android:layout_height="68dp"
         android:text="−"
-        android:textSize="22sp" />
+        android:textSize="28sp" />
 
     <TextView
         android:id="@+id/value"
@@ -19,12 +19,12 @@
         android:layout_weight="1"
         android:gravity="center"
         android:textColor="?android:attr/textColorPrimary"
-        android:textSize="18sp" />
+        android:textSize="22sp" />
 
     <Button
         android:id="@+id/more"
-        android:layout_width="56dp"
-        android:layout_height="52dp"
+        android:layout_width="80dp"
+        android:layout_height="68dp"
         android:text="+"
-        android:textSize="22sp" />
+        android:textSize="28sp" />
 </LinearLayout>

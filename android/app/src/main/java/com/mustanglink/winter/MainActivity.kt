@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         packageManager.getLaunchIntentForPackage(CARPLAY)?.let { carPlay ->
             rail.addView(railButton("CarPlay") { startActivity(carPlay) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        notice = TextView(this).apply { textSize = 16f; gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        notice = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), dp(6)) }
         frame = FrameLayout(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -90,7 +90,7 @@ class MainActivity : Activity() {
     private fun railButton(text: String, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
         this.text = text
         isAllCaps = false
-        textSize = 16f
+        textSize = 18f
         setTextColor(Colors.DIM)
         setOnClickListener { onClick() }
     }
@@ -136,7 +136,7 @@ class MainActivity : Activity() {
             prefs.edit().putString(GROUP, g).apply()
             open(Page.SENSORS)
         }.apply {
-            textSize = 13f
+            textSize = 15f
             maxLines = 2
             minimumWidth = 0
             minWidth = 0
@@ -180,13 +180,13 @@ class MainActivity : Activity() {
         for (section in sections) {
             val side = if (filled[0] <= filled[1]) 0 else 1
             filled[side] += section.rows.size + 2
-            sides[side].addView(text(section.title, 18f, Colors.RED).apply { setPadding(0, dp(8), 0, dp(2)) })
+            sides[side].addView(text(section.title, 21f, Colors.RED).apply { setPadding(0, dp(8), 0, dp(2)) })
             for ((name, value) in section.rows) sides[side].addView(LinearLayout(this).apply {
                 setPadding(0, dp(3), 0, dp(3))
-                addView(text(name, 15f, Colors.DIM), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(text(value, 16f, Colors.TEXT).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.3f))
+                addView(text(name, 18f, Colors.DIM), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(text(value, 19f, Colors.TEXT).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.3f))
             })
-            section.note?.let { sides[side].addView(text(it, 13f, Colors.DIM)) }
+            section.note?.let { sides[side].addView(text(it, 15f, Colors.DIM)) }
             if (section.action != null) sides[side].addView(Button(this).apply {
                 text = section.button
                 setOnClickListener { StateServer.ask(section.action) }
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         val leaving = leaveIn
         val alarm = Dash.isConnected && Dash.warnings.isNotEmpty()
         val message = when {
-            leaving != null -> "Winter mode is done. Going back in $leaving s. Touch the screen to stay."
+            leaving != null -> "Going back in $leaving s. Touch the screen to stay."
             page == Page.WINTER -> null
             !Dash.isConnected -> "No iPhone yet. Connect CarPlay, then open Mustang Link on the iPhone and tap Start."
             alarm -> Dash.warnings.joinToString("   ")

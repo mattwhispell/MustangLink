@@ -18,7 +18,7 @@ extension DashModel {
             PanelSection("Since fill-up", trips.tank.rows),
             PanelSection("Trip A", trips.tripA.rows),
             PanelSection("Earlier drives", trips.history.prefix(6).map { trip in
-                [trip.start?.formatted(date: .abbreviated, time: .shortened) ?? "",
+                [trip.start.map(seen) ?? "",
                  "\(trip.miles.formatted(.number.precision(.fractionLength(1)))) mi" + (trip.mpg.map { ", \($0.formatted(.number.precision(.fractionLength(1)))) mpg" } ?? "")]
             }),
         ]
@@ -60,5 +60,5 @@ extension DashModel {
         return [PanelSection("Trouble codes", rows, note: note, action: isLive && scanProgress == nil ? .scan : nil, button: "Scan for codes")]
     }
 
-    private func seen(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+    private func seen(_ date: Date) -> String { date.formatted(.dateTime.month().day().hour().minute()) }
 }

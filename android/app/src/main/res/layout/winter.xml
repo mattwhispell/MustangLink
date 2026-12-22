@@ -17,9 +17,9 @@
             android:id="@+id/enabled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
+            android:minHeight="60dp"
             android:text="@string/enabled"
-            android:textSize="18sp" />
+            android:textSize="21sp" />
 
         <include android:id="@+id/limit" layout="@layout/stepper" />
 
@@ -31,18 +31,18 @@
             <CheckBox
                 android:id="@+id/front"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="60dp"
                 android:layout_weight="1"
                 android:text="@string/front"
-                android:textSize="14sp" />
+                android:textSize="19sp" />
 
             <CheckBox
                 android:id="@+id/rear"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="60dp"
                 android:layout_weight="1"
                 android:text="@string/rear"
-                android:textSize="14sp" />
+                android:textSize="19sp" />
         </LinearLayout>
 
         <include android:id="@+id/heat" layout="@layout/stepper" />
@@ -63,7 +63,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp" />
+            android:textSize="19sp" />
 
         <ScrollView
             android:layout_width="match_parent"
@@ -76,15 +76,15 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:textIsSelectable="true"
-                android:textSize="12sp" />
+                android:textSize="14sp" />
         </ScrollView>
 
         <Button
             android:id="@+id/run"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="72dp"
             android:layout_marginTop="4dp"
             android:text="@string/run_now"
-            android:textSize="20sp" />
+            android:textSize="24sp" />
     </LinearLayout>
 </LinearLayout>

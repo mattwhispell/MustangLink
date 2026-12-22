@@ -36,8 +36,13 @@ These worked in the car. The app refuses to send anything else.
 
 Winter Mode listens on TCP port 8613 and sends one line of JSON on connect, after every change and every 5 seconds:
 `{"climate":{"ac":…,"recirculation":…,"fan":…,"setF":…,"frontDefrost":…,"rearDefrost":…},"age":seconds}`, or
-`{"climate":null}`. The iPhone looks for it at the first address of its Wi-Fi network, where a hotspot's owner normally
-is. The connection is one-way: nothing sent to it is read.
+`{"climate":null}`. While the dashboard is in front, `"watching":{"page":…,"ids":[…]}` names what it shows, and
+`{"action":"scan"}` or `{"action":"tires"}` asks for a slow read. The iPhone looks for it at the first address of its Wi-Fi network, where a hotspot's owner normally
+is. 
+
+The iPhone sends lines too: `{"catalog":[…]}` once, `{"values":{"rpm":1648.25}}` for every new reading, and
+`{"page":…,"sections":[…]}` and `{"status":…,"live":…,"warnings":[…]}`. Winter Mode only shows them. Nothing received
+may ever lead to a climate button or any other message to the car, because anyone on the Wi-Fi can connect.
 
 ## Starting with the car
 

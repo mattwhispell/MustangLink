@@ -5,10 +5,11 @@ Two small apps for a 2013 Mustang V6 with a Dynavin 8 head unit and a Hyper Toug
 | | Runs on | Does |
 |---|---|---|
 | [ios/](ios) **Mustang Link** | iPhone, iOS 26 or newer | Reads the car through the HT500: four gauges on the CarPlay Dashboard, and on the phone all sensors, trips, run timers, tires and trouble codes |
-| [android/](android) **Winter Mode** | Dynavin 8 | On a cold start: front and rear defrost, and the heat and fan you chose (HI and 7 unless you change them). Tells the iPhone what the climate system is doing |
+| [android/](android) **Winter Mode** | Dynavin 8 | A full-screen dashboard with the iPhone's data. And on a cold start: front and rear defrost, and the heat and fan you chose (HI and 7 unless you change them). Tells the iPhone what the climate system is doing |
 
 The iPhone has the adapter to itself, so CarPlay and live data work at the same time. Only the head unit can see the
-climate system, so Winter Mode sends its state to the iPhone over the Wi-Fi that wireless CarPlay uses.
+climate system, so Winter Mode sends its state to the iPhone over the Wi-Fi that wireless CarPlay uses. The iPhone
+sends live data back the same way for the dashboard, and only reads from the car what a screen is showing.
 
 The gauges are a Live Activity, which CarPlay shows without the special approval a full CarPlay app needs from Apple.
 
@@ -30,7 +31,10 @@ The gauges are a Live Activity, which CarPlay shows without the special approval
    (Another Dynavin owner described this menu; the wording on yours may differ.) If the list in the app shows no
    "App opened" line after a start, the head unit didn't open it.
 
-The right half of the screen lists what it did and when, also from earlier drives.
+The right half of the **Winter** page lists what it did and when, also from earlier drives.
+
+The other pages are the dashboard. They fill up once Mustang Link is started on an iPhone that uses wireless CarPlay with
+this head unit. **CarPlay** at the bottom left switches back to CarPlay.
 
 ## Set up the iPhone
 
@@ -55,6 +59,9 @@ your settings stay.
 
 ## Good to know
 
+- The adapter reads one sensor at a time, about 10 a second. So only what's on a screen is read: the dashboard page in front,
+  else the CarPlay tile, plus the iPhone's own screen while the app is open. Trips and warnings can be kept running with
+  **Record in the background** on the iPhone's Trips screen, at some cost in speed.
 - Warnings (engine or transmission hot, not charging, low tire, low fuel, check engine light) also pop up in CarPlay.
 - Climate and tire pressures always show the last known state and its time. The car only reports climate *changes*, and
   the tire sensors sleep until the car has been driven for a minute or so.
