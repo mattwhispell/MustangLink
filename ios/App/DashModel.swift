@@ -373,7 +373,8 @@ final class DashModel {
         handle(.engineStatus(EngineStatus([0x81, 0x07, 0xE5, 0x04])!))
         handle(.scanned([report(.engine, [0x04, 0x56, 0, 0x09, 0x11]), report(.steering, [0xF0, 0x03, 0x16, 0x08, 0x11]), report(.brakes, [])]))
         for (wheel, psi) in zip(Wheel.allCases, [35.75, 38.25, 34.75, 25.5]) { handle(.tire(wheel, psi: psi)) }
-        climate = Dated(value: ClimateState(ac: true, recirculation: false, fan: 7, setF: 409, frontDefrost: true, rearDefrost: true), at: .now - 95)
+        let line = #"{"climate":{"ac":true,"recirculation":false,"fan":7,"setF":409.0,"frontDefrost":true,"rearDefrost":true},"age":95}"#
+        received(HeadUnitMessage(line: Data(line.utf8))!)
         Task {
             var t = 0.0
             while isRunning {
