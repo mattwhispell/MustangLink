@@ -27,7 +27,7 @@ workflows:
           test -d Payload/MustangLink.app/PlugIns/MustangLinkWidget.appex
           zip -qry MustangLink.ipa Payload
     artifacts:
-      - ios/MustangLink.ipa
+      - $CM_BUILD_DIR/ios/MustangLink.ipa
 
   # Runs the app with made-up data and takes pictures of every screen.
   iphone-screenshots:
@@ -64,4 +64,4 @@ workflows:
           xcrun simctl io "$phone" screenshot screenshots/dynamic-island.png
           xcrun simctl spawn "$phone" launchctl list | grep com.mustanglink.app
     artifacts:
-      - ios/screenshots/*.png
+      - $CM_BUILD_DIR/ios/screenshots/*.png
