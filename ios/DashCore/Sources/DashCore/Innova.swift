@@ -9,7 +9,8 @@ public enum Command: Equatable {
     case linkCar
     case supportedPids
     case clearPids
-    case setPids([UInt8])
+    /// `interval` is the pause between values in ms. The official app uses 50 and 100.
+    case setPids([UInt8], interval: UInt8 = 50)
     case stream(Bool)
     /// Reads the PID list once.
     case readOnce
@@ -42,7 +43,7 @@ public enum Command: Equatable {
     private var payload: [UInt8] {
         switch self {
         case .version, .linkAdapter, .linkCar, .supportedPids, .clearPids, .readOnce: []
-        case .setPids(let pids): [50, 0, 1] + pids   // 50 ms between values, the fastest the adapter manages
+        case .setPids(let pids, let interval): [interval, 0, 1] + pids
         case .stream(let on): [on ? 1 : 0]
         case .findService(let item): [item.rawValue, 0x04]
         case .readService(let handle): Array(handle.prefix(2))

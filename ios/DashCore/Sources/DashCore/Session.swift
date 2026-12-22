@@ -2,7 +2,7 @@ import Foundation
 
 /// One conversation with a connected adapter: links to the car, then streams until something fails.
 ///
-/// The adapter manages ~10 values a second in total, so a window of 15 seconds streams the important ones plus a few of
+/// The adapter shares a limited number of values a second between all sensors (~10 at 50 ms), so a window of 15 seconds streams the important ones plus a few of
 /// the others, which take turns. Transmission temperature, tires and trouble codes can only be read between windows.
 @MainActor
 public final class Session {
@@ -14,6 +14,9 @@ public final class Session {
         case engineStatus(EngineStatus)
         case scanProgress(String)
         case scanned([ModuleReport])
+        /// One setting of the speed test: values a second in total.
+        case speed(interval: UInt8, rate: Double)
+        case speedTested(best: UInt8)
     }
 
     public struct Timing {
@@ -27,6 +30,8 @@ public final class Session {
         public var overdue: Duration = .seconds(10 * 60)
         public var stall: Duration = .seconds(10)
         public var poll: Duration = .seconds(1)
+        public var speedWarmUp: Duration = .seconds(1)
+        public var speedTrial: Duration = .seconds(10)
         public init() {}
     }
 
@@ -40,6 +45,8 @@ public final class Session {
     private static let essential: [Readout] = [.rpm, .speed, .maf]
     private static let focused: [Readout] = [.rpm, .speed, .maf, .throttle]
     private static let othersPerWindow = 4
+    /// Only 50 and 100 ms were ever seen working, so the faster ones are used only after `requestSpeedTest`.
+    static let intervals: [UInt8] = [50, 30, 20, 10]
 
     private let write: ([UInt8]) -> Void
     private let onEvent: (Event) -> Void
@@ -53,11 +60,17 @@ public final class Session {
     private var nextService = ContinuousClock.now
     private var serviceRequested = false
     private var scanRequested = false
+    private var speedTestRequested = false
+    private var interval: UInt8
+    private var valueCount = 0
+    private var changeCount = 0
+    private var latest: [Readout: Double] = [:]
     private var speed = 0.0
     private var absent: Set<Module> = []
 
-    public init(timing: Timing = Timing(), write: @escaping ([UInt8]) -> Void, onEvent: @escaping (Event) -> Void) {
+    public init(timing: Timing = Timing(), interval: UInt8 = 50, write: @escaping ([UInt8]) -> Void, onEvent: @escaping (Event) -> Void) {
         self.timing = timing
+        self.interval = Self.intervals.contains(interval) ? interval : 50
         self.write = write
         self.onEvent = onEvent
     }
@@ -73,6 +86,9 @@ public final class Session {
                       let value = readout.decode(Array(frame.payload[2...])) {
                 lastValue = .now
                 if readout == .speed { speed = value }
+                valueCount += 1
+                if latest[readout] != value { changeCount += 1 }
+                latest[readout] = value
                 onEvent(.value(readout, value))
             }
         }
@@ -83,6 +99,9 @@ public final class Session {
 
     /// Reads every module's trouble codes. Live data pauses for about a minute.
     public func requestScan() { scanRequested = true }
+
+    /// Tries faster settings, for about 45 seconds, and keeps the best. The engine must be running.
+    public func requestSpeedTest() { speedTestRequested = true }
 
     /// Ends the session, for a lost link or because the user stopped.
     public func close() {
@@ -113,6 +132,9 @@ public final class Session {
             if scanRequested {
                 scanRequested = false
                 try await scan()
+            } else if speedTestRequested {
+                speedTestRequested = false
+                try await testSpeed(Self.focused.filter(available.contains).compactMap(\.pid))
             } else if let withTires = serviceDue {
                 serviceRequested = false
                 try await service(withTires: withTires)
@@ -131,11 +153,11 @@ public final class Session {
 
     private func stream(_ readouts: [Readout], for duration: Duration) async throws {
         _ = try await ask(.clearPids)
-        guard try await ask(.setPids(readouts.compactMap(\.pid)))?.isOK == true, try await ask(.stream(true))?.isOK == true
+        guard try await ask(.setPids(readouts.compactMap(\.pid), interval: interval))?.isOK == true, try await ask(.stream(true))?.isOK == true
         else { throw Failure.carNotAnswering }
         lastValue = .now
         windowEnd = ContinuousClock.now + duration
-        while isBusy() || (ContinuousClock.now < windowEnd && !scanRequested && serviceDue == nil) {
+        while isBusy() || (ContinuousClock.now < windowEnd && !scanRequested && !speedTestRequested && serviceDue == nil) {
             try await Task.sleep(for: timing.poll)
             if closed { throw Failure.linkLost }
             if ContinuousClock.now - lastValue > timing.stall { throw Failure.stalled }
@@ -167,6 +189,27 @@ public final class Session {
         }
         try await readEngineStatus()
         nextService = ContinuousClock.now + (withTires && !gotTire ? timing.tiresAsleep : timing.serviceEvery)
+    }
+
+    private func testSpeed(_ pids: [UInt8]) async throws {
+        var best = (interval: UInt8(50), rate: 0.0, changes: 0.0)
+        for candidate in Self.intervals {
+            _ = try await ask(.clearPids)
+            guard try await ask(.setPids(pids, interval: candidate))?.isOK == true, try await ask(.stream(true))?.isOK == true else { continue }
+            try await Task.sleep(for: timing.speedWarmUp)
+            let start = ContinuousClock.now
+            valueCount = 0
+            changeCount = 0
+            try await Task.sleep(for: timing.speedTrial)
+            let seconds = (ContinuousClock.now - start) / .seconds(1)
+            let rate = Double(valueCount) / seconds, changes = Double(changeCount) / seconds
+            _ = try await ask(.stream(false))
+            onEvent(.speed(interval: candidate, rate: rate))
+            // More values only help if they're new ones: the adapter could just repeat the last reading.
+            if rate > best.rate * 1.1, changes > best.changes * 1.1 { best = (candidate, rate, changes) }
+        }
+        interval = best.interval
+        onEvent(.speedTested(best: interval))
     }
 
     private func readEngineStatus() async throws {

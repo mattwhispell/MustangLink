@@ -88,12 +88,27 @@ final class ProtocolTests: XCTestCase {
         var sent: [UInt8] = []
         var carAnswers = true
         var pids: UInt8 = 0
+        /// Streams rpm at the requested interval, but below 20 ms only repeats old readings.
+        var isStreaming = false
+        var interval: UInt8 = 0
+        var reading: UInt8 = 0
+        var streamsContinuously = false
         let hex: (String) -> [UInt8]
         init(hex: @escaping (String) -> [UInt8]) { self.hex = hex }
 
         private func frame(_ code: UInt8, _ payload: [UInt8]) -> [UInt8] {
             let body = [0xDA, code, UInt8(payload.count & 0xFF), UInt8(payload.count >> 8)] + payload
             return body + [checksum(body)]
+        }
+
+        private func keepStreaming() {
+            Task {
+                while isStreaming {
+                    try? await Task.sleep(for: .milliseconds(Int(interval)))
+                    if interval >= 20 { reading &+= 1 }
+                    session.received(frame(0x46, [0x01, 0x0C, 0x0A, reading]))
+                }
+            }
         }
 
         func write(_ bytes: [UInt8]) {
@@ -105,11 +120,13 @@ final class ProtocolTests: XCTestCase {
             case 0x48: reply = hex(carAnswers ? "DD 49 02 00 C1 00 E9" : "DD 49 02 00 C2 05 EF")
             case 0x41: reply = hex("DA 42 28 00 01 03 04 05 06 07 08 09 0C 0D 0E 0F 10 11 13 15 19 1C 1F 21 2E 2F 30 31 32 33 34 38 3C 3D 41 42 43 44 45 46 47 49 4A 4C 26")
             case 0x43: reply = hex("DD 44 02 00 C1 00 E4")
-            case 0x42: pids = bytes[6]; reply = hex("DD 43 02 00 C1 00 E3")
+            case 0x42: pids = bytes[6]; interval = bytes[3]; reply = hex("DD 43 02 00 C1 00 E3")
             case 0x45: reply = frame(0x46, [0x01, pids] + hex("81 07 E5 00"))
             case 0x46:
                 reply = hex("DD 47 02 00 C1 00 E7")
-                if bytes[3] == 1 { reply += hex("DA 46 04 00 01 0C 0A 20 5B DA 46 03 00 01 05 71 9A") }
+                isStreaming = bytes[3] == 1
+                if isStreaming, streamsContinuously { keepStreaming() }
+                if isStreaming { reply += hex("DA 46 04 00 01 0C 0A 20 5B DA 46 03 00 01 05 71 9A") }
             case 0x61 where bytes[3] == 0x2B: reply = hex("DA 62 02 00 5B 04 9D")
             case 0x61 where bytes[3] == 0x2F: reply = frame(0x62, [0xE7, 0x07])
             case 0x61: reply = hex("DD 62 02 00 C2 05 08")
@@ -173,6 +190,32 @@ final class ProtocolTests: XCTestCase {
         guard case .scanned(let reports)? = events.last else { return XCTFail("no scan result") }
         XCTAssertEqual(reports.map(\.module), [.engine, .brakes])   // module 10 isn't fitted
         XCTAssertEqual(reports.map { $0.codes.map(\.code) }, [[], ["B11E8"]])
+    }
+
+    @MainActor func testSpeedTestKeepsTheFastestSettingWithFreshReadings() async {
+        let adapter = FakeAdapter(hex: hex)
+        adapter.streamsContinuously = true
+        var timing = Session.Timing()
+        timing.poll = .milliseconds(5)
+        timing.speedWarmUp = .milliseconds(50)
+        timing.speedTrial = .milliseconds(500)
+        var rates: [UInt8: Double] = [:]
+        var best: UInt8?
+        adapter.session = Session(timing: timing, write: adapter.write) { event in
+            switch event {
+            case .speed(let interval, let rate): rates[interval] = rate
+            case .speedTested(let interval):
+                best = interval
+                adapter.session.close()
+            default: break
+            }
+        }
+        adapter.session.requestSpeedTest()
+        do { try await adapter.session.run() } catch { XCTAssertEqual(error as? Session.Failure, .linkLost) }
+        adapter.isStreaming = false
+        XCTAssertEqual(Set(rates.keys), [50, 30, 20, 10])
+        XCTAssertGreaterThan(rates[10]!, rates[20]!)
+        XCTAssertEqual(best, 20)   // 10 ms sends more, but only repeats
     }
 
     @MainActor func testSessionReportsIgnitionOffAndLostLink() async {

@@ -70,8 +70,18 @@ struct SensorsView: View {
                 ForEach(Readout.Group.allCases, id: \.self) { group in
                     Section(group.rawValue) { ReadoutGrid(model: model, readouts: Readout.allCases.filter { $0.group == group }) }
                 }
-                Text("The adapter can only send about 10 values a second, so most sensors take turns. Dimmed ones were read more than 20 seconds ago.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Section {
+                    ForEach(model.speedResults, id: \.self) { Text($0).monospacedDigit() }
+                    if model.isTestingSpeed {
+                        HStack { ProgressView(); Text("Testing, about 45 seconds") }
+                    } else {
+                        Button("Find the fastest speed", systemImage: "speedometer") { model.testSpeed() }.disabled(!model.isLive)
+                    }
+                } header: {
+                    Text("Adapter speed")
+                } footer: {
+                    Text("The adapter shares its speed between all sensors, about 10 values a second as set up now, so most take turns. Dimmed ones were read more than 20 seconds ago. The test tries faster settings and keeps the best. Do it parked with the engine running.")
+                }
             }
             .navigationTitle("Sensors")
         }

@@ -25,7 +25,7 @@ The checksum is the low byte of the sum of everything before it. `DD C3 …` arr
 | `48` | | OK after ~5 s, once the car's network was found |
 | `41` | | list of the OBD mode 01 PIDs the car supports |
 | `43` | | clears the PID list |
-| `42` | interval ms:u16, `01`, PIDs | OK. 50 ms gives ~10 values/s, shared by all PIDs. Duplicates are dropped |
+| `42` | interval ms:u16, `01`, PIDs | OK. 100 ms gave ~7 values/s and 50 ms ~10, shared by all PIDs; faster is untested (the app's speed test tries it). Duplicates are dropped |
 | `46` | `01` / `00` | starts / stops streaming |
 | `45` | | reads the PID list once; used for PID 01, the check-engine light |
 | `61` | item, `04` | a handle, after 3-10 s. `00 00` = none, status `C2 05` = not available now. Not while streaming |

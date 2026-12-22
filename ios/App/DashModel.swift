@@ -33,6 +33,9 @@ final class DashModel {
     private(set) var trips: TripBook
 
     private(set) var scanProgress: String?
+    /// What the speed test found, one line per setting.
+    private(set) var speedResults: [String] { didSet { save(speedResults, "speedResults") } }
+    private(set) var isTestingSpeed = false
     private(set) var warnings: [Warning] = []
     private(set) var runs = RunTimer()
     private(set) var gMeter = GMeter()
@@ -76,6 +79,7 @@ final class DashModel {
         scan = Self.load("scan")
         engine = Self.load("engine")
         trips = Self.load("trips") ?? TripBook()
+        speedResults = Self.load("speedResults") ?? []
         let saved: [Readout] = Self.load("slots") ?? []
         slots = saved.count == 4 ? saved : [.rpm, .coolant, .trans, .volts]
         runs.bestZeroTo60 = Self.load("best0-60")
@@ -128,7 +132,22 @@ final class DashModel {
             scanProgress = nil
             scan = Dated(value: reports, at: now)
             log("Scanned \(reports.count) modules, \(reports.reduce(0) { $0 + $1.codes.count }) codes")
+        case .speed(let interval, let rate):
+            speedResults.append("\(interval) ms: \(rate.formatted(.number.precision(.fractionLength(1)))) values a second")
+            log("Speed test, " + speedResults.last!)
+        case .speedTested(let best):
+            isTestingSpeed = false
+            save(best, "interval")
+            speedResults.append("Using \(best) ms")
+            log("Speed test: using \(best) ms")
         }
+    }
+
+    func testSpeed() {
+        guard let session else { return }
+        speedResults = []
+        isTestingSpeed = true
+        session.requestSpeedTest()
     }
 
     private func derive(from readout: Readout, _ value: Double, _ now: Date) {
@@ -297,7 +316,7 @@ final class DashModel {
         note("Connecting to the car")
         sessionTask = Task {
             while !Task.isCancelled {
-                let session = Session(write: link.send) { [weak self] in self?.handle($0) }
+                let session = Session(interval: Self.load("interval") ?? 50, write: link.send) { [weak self] in self?.handle($0) }
                 session.favorites = slots
                 session.focus = isTiming
                 session.isBusy = { [weak self] in self?.runs.isRunning ?? false }
@@ -305,6 +324,7 @@ final class DashModel {
                 do { try await session.run() } catch {
                     if Task.isCancelled { return }
                     scanProgress = nil
+                    isTestingSpeed = false
                     switch error as? Session.Failure {
                     case .wrongAdapter: note("This adapter doesn't answer like an HT500")
                     case .carNotAnswering: note("Waiting for the car (is the ignition on?)")
@@ -322,6 +342,7 @@ final class DashModel {
         session?.close()
         session = nil
         scanProgress = nil
+        isTestingSpeed = false
         values = [:]
     }
 
