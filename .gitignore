@@ -1,0 +1,17 @@
+# Android
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+.idea/
+*.iml
+
+# iOS (the Xcode project is generated from ios/project.yml)
+*.xcodeproj/
+.build/
+.swiftpm/
+DerivedData/
+*.ipa
+ios/App/Info.plist
+ios/Widget/Info.plist

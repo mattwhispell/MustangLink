@@ -1,0 +1,147 @@
+package com.mustanglink.winter
+
+import android.app.Notification
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.os.SystemClock
+import java.util.concurrent.Executors
+
+/**
+ * Runs winter mode once per car start. The head unit force-stops apps when it powers down, so normally a new process
+ * means a new start; if the app survived, the ignition or the head unit's wake broadcast starts the next run.
+ */
+class WinterService : Service() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var prefs: SharedPreferences
+    private var lastRunAt = -REPEAT_MS   // worker thread only
+
+    private val wake = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = request("Head unit woke up", manual = false)
+    }
+
+    override fun onCreate() {
+        Journal.open(this)
+        prefs = prefs(this)
+        startForeground(1, notification())
+        McuLink.onOutside = { prefs.edit().putFloat(OUTSIDE, it.toFloat()).apply() }
+        McuLink.onIgnitionOn = { request("Ignition on", manual = false) }
+        registerReceiver(wake, IntentFilter(QB_POWERON))
+        request("Car start", manual = false)
+    }
+
+    // Not sticky: a restart by the system in mid-drive would look like a car start.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra(WHY)?.let(Journal::add)
+        if (intent?.action == RUN_NOW) request("Run now", manual = true)
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(wake)
+        worker.shutdownNow()
+    }
+
+    override fun onBind(intent: Intent?) = null
+
+    private fun request(why: String, manual: Boolean) = worker.execute {
+        try {
+            run(why, manual)
+        } catch (_: InterruptedException) {
+            return@execute
+        } catch (t: Throwable) {
+            Journal.add("Winter mode failed: ${McuLink.cause(t)}")
+        }
+        if (!manual) onAutoRunDone()
+    }
+
+    private fun run(why: String, manual: Boolean) {
+        if (!manual) {
+            if (!prefs.getBoolean(ENABLED, true)) return Journal.add("$why: winter mode is off")
+            if (SystemClock.elapsedRealtime() - lastRunAt < REPEAT_MS) return
+        }
+        if (!connect()) return
+        if (!manual) {
+            if (McuLink.ignitionOn == false) return Journal.add("$why: waiting for the ignition")
+            lastRunAt = SystemClock.elapsedRealtime()
+            val limit = prefs.getInt(LIMIT, DEFAULT_LIMIT)
+            val live = waitForOutside()
+            val saved = if (prefs.contains(OUTSIDE)) prefs.getFloat(OUTSIDE, 0f).toDouble() else null
+            val temp = live?.let { "%.0f°F outside".format(it) }
+                ?: saved?.let { "no reading yet, %.0f°F last time".format(it) } ?: "no temperature from the car"
+            if (!WinterMode.shouldRun(live, saved, limit)) return Journal.add("$why: $temp, limit $limit°F, nothing to do")
+            Journal.add("$why: $temp, limit $limit°F, turning on")
+        } else Journal.add("Run now: turning on")
+
+        // Some buttons may only work once the engine runs, so whatever isn't on yet is retried for about 2 minutes.
+        // A goal that was reached is left alone after that, so the driver can change it.
+        var left = Goal.entries.toList()
+        repeat(TRIES) { attempt ->
+            if (attempt > 0) Thread.sleep(RETRY_MS)
+            if (McuLink.ignitionOn == false) {
+                lastRunAt = -REPEAT_MS   // so the next ignition-on runs even if it's right away
+                return Journal.add("Ignition went off, stopped")
+            }
+            val results = left.associateWith { WinterMode.reach(it, McuLink.climate, McuLink::press) }
+            val on = left.filter { results[it] == true }
+            if (on.isNotEmpty()) Journal.add("On: " + on.joinToString { it.label })
+            left = left - on.toSet()
+            if (left.isEmpty()) return Journal.add("Winter mode done")
+            if (attempt == 0) Journal.add("Not yet: " + left.joinToString { it.label + if (results[it] == null) " (no answer)" else "" } + "; retrying")
+        }
+        Journal.add("Gave up on: " + left.joinToString { it.label })
+    }
+
+    private fun connect(): Boolean {
+        repeat(24) {
+            when (McuLink.connect(this)) {
+                McuLink.Connection.CONNECTED -> return true
+                McuLink.Connection.NOT_A_DYNAVIN -> { Journal.add("This isn't a Dynavin head unit, so there is no climate control"); return false }
+                McuLink.Connection.NOT_READY -> Thread.sleep(5_000)
+            }
+        }
+        Journal.add("The head unit's car service never came up")
+        return false
+    }
+
+    private fun waitForOutside(): Double? {
+        repeat(OUTSIDE_WAIT_S) {
+            McuLink.outsideF?.let { return it }
+            Thread.sleep(1_000)
+        }
+        return McuLink.outsideF
+    }
+
+    @Suppress("DEPRECATION")   // channels only exist for apps targeting 26+
+    private fun notification() = Notification.Builder(this)
+        .setSmallIcon(R.drawable.ic_launcher).setContentTitle(getString(R.string.app_name)).build()
+
+    companion object {
+        const val QB_POWERON = "autochips.intent.action.QB_POWERON"
+        const val ENABLED = "enabled"
+        const val LIMIT = "limit_f"
+        const val DEFAULT_LIMIT = 40
+        private const val OUTSIDE = "outside_f"
+        private const val WHY = "why"
+        private const val RUN_NOW = "run_now"
+        private const val REPEAT_MS = 5 * 60_000L
+        private const val OUTSIDE_WAIT_S = 30
+        private const val TRIES = 12
+        private const val RETRY_MS = 10_000L
+
+        @Volatile var onAutoRunDone: () -> Unit = {}
+
+        fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("winter", Context.MODE_PRIVATE)
+
+        fun start(ctx: Context, why: String) { ctx.startService(Intent(ctx, WinterService::class.java).putExtra(WHY, why)) }
+        fun runNow(ctx: Context) { ctx.startService(Intent(ctx, WinterService::class.java).setAction(RUN_NOW)) }
+    }
+}
+
+/** Only fires if the head unit didn't force-stop the app; otherwise opening the app is what starts it. */
+class StartReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) = WinterService.start(c, "Started by ${i.action?.substringAfterLast('.')}")
+}

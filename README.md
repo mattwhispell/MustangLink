@@ -1,0 +1,49 @@
+# Mustang Link
+
+Two small apps for a 2013 Mustang V6 with a Dynavin 8 head unit and a Hyper Tough HT500 OBD adapter.
+
+| | Runs on | Does |
+|---|---|---|
+| [ios/](ios) **Mustang Link** | iPhone, iOS 26 or newer | Reads the car through the HT500 and shows four gauges on the CarPlay Dashboard |
+| [android/](android) **Winter Mode** | Dynavin 8 | On a cold start: front defrost, rear defrost, heat on HI, fan on 7 |
+
+They don't talk to each other. The iPhone has the adapter to itself, so CarPlay and live data work at the same time.
+
+The gauges are a Live Activity, which CarPlay shows without the special approval a full CarPlay app needs from Apple.
+
+## Get the apps
+
+Every push builds them on GitHub: open **Actions**, pick the latest run and download the file under *Artifacts*.
+
+## Set up the head unit
+
+1. Uninstall the old MustangDash app, or it will fight over the climate buttons and the adapter.
+2. In the head unit's Bluetooth settings, forget `OBDII`, so it stops calling the adapter.
+3. Copy `WinterMode.apk` to a USB stick and open it on the head unit with the file manager.
+4. Open Winter Mode, set the temperature limit, and try **Run now** with the engine running.
+5. To make it run by itself: head unit **Settings > Navigation**, choose Winter Mode as the navigation app and turn on
+   starting it with the unit. It leaves the screen by itself 15 seconds after it's done.
+
+The right half of the screen lists what it did and when, also from earlier drives.
+
+## Set up the iPhone
+
+1. Install [Sideloadly](https://sideloadly.io) on a PC, connect the iPhone by USB, and open `MustangLink.ipa` in it.
+   It signs the app with your Apple ID.
+2. On the iPhone, trust your Apple ID in **Settings > General > VPN & Device Management** and turn on
+   **Settings > Privacy & Security > Developer Mode**.
+3. In the car with the ignition on, open Mustang Link and tap **Start**. Allow Bluetooth and location. Location is only
+   there to keep iOS from pausing the app; positions aren't read or stored.
+4. Open the CarPlay Dashboard (the split view with the map).
+5. To make it start by itself: **Shortcuts > Automation > + > CarPlay > Connects**, choose *Run Immediately*, and add the
+   action **Start Gauges**. Open the app by hand once before, so that it knows your adapter.
+
+With a free Apple ID the app stops opening after 7 days. Sideloadly can refresh it automatically, or install it again;
+your settings stay.
+
+## Build it yourself
+
+- Android: `cd android && ./gradlew testDebugUnitTest assembleDebug` (JDK 17 and the Android SDK).
+- iPhone (needs a Mac): `cd ios && xcodegen generate`, then open the project. Tests: `swift test --package-path DashCore`.
+
+How the hardware talks: [HT500 adapter](docs/ht500-protocol.md), [Dynavin climate control](docs/dynavin-climate.md).

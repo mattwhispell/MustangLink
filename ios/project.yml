@@ -1,0 +1,56 @@
+# `xcodegen generate` turns this into MustangLink.xcodeproj, which isn't checked in.
+name: MustangLink
+options:
+  bundleIdPrefix: com.mustanglink
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  DashCore:
+    path: DashCore
+targets:
+  MustangLink:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    scheme: {}
+    dependencies:
+      - target: MustangLinkWidget
+      - package: DashCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mustanglink.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Mustang Link
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [bluetooth-central, location]
+        NSBluetoothAlwaysUsageDescription: Reads live data from the OBD adapter in your car.
+        NSLocationWhenInUseUsageDescription: Keeps the gauges updating while you use CarPlay. Your location is never read or stored.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Lets the gauges start by themselves when CarPlay connects. Your location is never read or stored.
+  MustangLinkWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mustanglink.app.widget
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Mustang Link
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
