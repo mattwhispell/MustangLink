@@ -27,6 +27,8 @@ object Dash {
     val pages = ConcurrentHashMap<String, List<Section>>()
     private val values = ConcurrentHashMap<String, Value>()
     @Volatile private var heardAt: Long? = null
+    /** After this long without the phone even slow values such as temperatures disappear. */
+    private const val LINK_LOST_MS = 15_000
 
     /** New numbers, several times a second. */
     @Volatile var onValues: () -> Unit = {}
@@ -39,7 +41,9 @@ object Dash {
     val isConnected get() = heardAt?.let { now() - it < 5_000 } ?: false
 
     /** Null if there is none or it's too old to trust. */
-    fun value(id: String): Value? = values[id]?.takeIf { now() - it.at <= (catalog[id]?.maxAgeMs ?: 5_000) }
+    fun value(id: String): Value? = values[id]?.takeIf {
+        now() - it.at <= (catalog[id]?.maxAgeMs ?: 5_000) && now() - (heardAt ?: 0) < LINK_LOST_MS
+    }
 
     fun text(id: String): String {
         val v = value(id) ?: return "–"
