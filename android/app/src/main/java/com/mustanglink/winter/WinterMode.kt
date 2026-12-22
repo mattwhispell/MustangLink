@@ -1,5 +1,7 @@
 package com.mustanglink.winter
 
+import kotlin.math.abs
+
 /** The car's climate system. [fan] is 0 (off) to 7, [setF] is 409 for HI. */
 data class Climate(
     val ac: Boolean, val recirculation: Boolean, val fan: Int, val setF: Double,
@@ -13,12 +15,35 @@ data class Climate(
     ).joinToString(", ")
 }
 
-/** What winter mode sets. [code] is the CAN box's climate control; one send = one press of that button. */
-enum class Goal(val label: String, val code: Int, val maxPresses: Int, val met: (Climate) -> Boolean) {
-    FRONT("front defrost", 0x21, 2, { it.frontDefrost }),
-    REAR("rear defrost", 0x22, 2, { it.rearDefrost }),
-    HEAT("heat HI", 0x51, 35, { it.setF >= 100 }),   // HI is reported as 409.0 °F
-    FAN("fan 7", 0x41, 8, { it.fan >= 7 }),
+/**
+ * What winter mode sets, each to a target chosen in the app. [up] and [down] are the CAN box's climate controls; one
+ * send = one press of that button. The defrosts have one button that toggles, and 1 = on.
+ */
+enum class Goal(
+    val label: String, val up: Int, val down: Int, val maxPresses: Int, val waitMs: Long, val value: (Climate) -> Double,
+) {
+    // One press per attempt and a long wait: the car can report a defrost late, and a second press switches it off again.
+    FRONT("front defrost", 0x21, 0x21, 1, 5_000, { if (it.frontDefrost) 1.0 else 0.0 }),
+    REAR("rear defrost", 0x22, 0x22, 1, 5_000, { if (it.rearDefrost) 1.0 else 0.0 }),
+    // HI is reported as 409.0 °F. Anything else that high could only be LO, which was never recorded.
+    HEAT("heat", 0x51, 0x52, 35, 1_500, { if (it.setF == 409.0) HI.toDouble() else if (it.setF > 100) 0.0 else it.setF }),
+    FAN("fan", 0x41, 0x42, 8, 1_500, { it.fan.toDouble() });
+
+    val isToggle get() = up == down
+
+    fun met(c: Climate, target: Int) = abs(value(c) - target) < 1
+
+    fun describe(target: Int) = when {
+        isToggle -> label
+        this == HEAT -> "$label ${heatText(target)}"
+        else -> "$label $target"
+    }
+
+    companion object {
+        /** Stands for HI as a heat target. */
+        const val HI = 100
+        fun heatText(target: Int) = if (target == HI) "HI" else "$target°F"
+    }
 }
 
 /** Messages from the head unit's CAN box, decoded from recordings (docs/dynavin-climate.md). */
@@ -55,17 +80,27 @@ object WinterMode {
         else -> true
     }
 
+    /** The heat setting one step from [heat]: 65 to 80 °F, then HI. */
+    fun stepHeat(heat: Int, by: Int): Int = when {
+        heat == Goal.HI -> if (by < 0) 80 else Goal.HI
+        heat + by > 80 -> Goal.HI
+        else -> maxOf(heat + by, 65)
+    }
+
     /**
-     * Presses [goal]'s button until the car reports it reached. The defrost buttons are toggles, so with an unknown
-     * state the first press may switch one off; the car's answer shows that and the second press puts it back.
+     * Presses [goal]'s buttons until the car reports [target]. [press] sends a button, waits until the car reports a
+     * climate that passes the given check or gives up waiting, and returns the newest climate, or null if none came.
+     * Waiting for the goal's own value to change matters: a late report about the previous button isn't an answer.
      * Null = the car didn't answer.
      */
-    fun reach(goal: Goal, now: Climate?, press: (Int) -> Climate?): Boolean? {
+    fun reach(goal: Goal, target: Int, now: Climate?, press: (Int, (Climate) -> Boolean) -> Climate?): Boolean? {
         var c = now
         repeat(goal.maxPresses) {
-            if (c?.let(goal.met) == true) return true
-            c = press(goal.code) ?: return null
+            val before = c?.let(goal.value)
+            if (c != null && goal.met(c!!, target)) return true
+            val button = if (before != null && before > target) goal.down else goal.up
+            c = press(button) { goal.value(it) != before } ?: return null
         }
-        return c?.let(goal.met)
+        return goal.met(c!!, target)
     }
 }

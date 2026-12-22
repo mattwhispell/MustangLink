@@ -12,7 +12,7 @@ import java.lang.reflect.InvocationTargetException
  * The Dynavin's own system service `dynavinos`, which owns the link to the car's CAN box. It isn't in the Android SDK,
  * so calls go through reflection and a raw Binder, using the head unit's own transaction codes.
  *
- * Safety: the only thing this app ever sends to the car is [press], limited to the four [Goal] buttons.
+ * Safety: the only thing this app ever sends to the car is [press], limited to the [Goal] buttons.
  */
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 object McuLink {
@@ -20,7 +20,6 @@ object McuLink {
     private const val LISTENER = "android.dynavin.IMcuListener"
     private const val MESSAGE = "android.dynavin.McuOriginalInfo"
     private const val AIR_CONTROL = 0x50700
-    private const val ANSWER_MS = 1_500L
     private const val SETTLE_MS = 250L
 
     enum class Connection { CONNECTED, NOT_READY, NOT_A_DYNAVIN }
@@ -31,6 +30,9 @@ object McuLink {
         private set
     /** What the car reported since the app started; [ClimateMemory] also knows the last one from before. */
     @Volatile var climate: Climate? = null
+        private set
+    /** The bytes [climate] came from, for the log. */
+    @Volatile var climateHex = ""
         private set
     @Volatile var onIgnitionOn: () -> Unit = {}
     @Volatile var onOutside: (Double) -> Unit = {}
@@ -92,15 +94,23 @@ object McuLink {
             }
             Decode.OUTSIDE -> Decode.outsideF(b)?.let { outsideF = it; onOutside(it) }
             Decode.CLIMATE -> Decode.climate(b)?.let {
-                synchronized(lock) { climate = it; climateCount++; lock.notifyAll() }
+                synchronized(lock) {
+                    climate = it
+                    climateHex = b.take(8).joinToString(" ") { x -> "%02X".format(x) }
+                    climateCount++
+                    lock.notifyAll()
+                }
                 onClimate(b)
             }
         }
     }
 
-    /** Presses one climate button and returns the climate the car reports back (it takes ~0.2 s), or null. */
-    fun press(code: Int): Climate? {
-        require(Goal.entries.any { it.code == code }) { "Climate control %02X is not allowed".format(code) }
+    /**
+     * Presses one climate button, waits up to [waitMs] for the car to report a climate that [isAnswer] (usually ~0.2 s)
+     * and returns the newest one, or null if the car reported nothing.
+     */
+    fun press(code: Int, waitMs: Long, isAnswer: (Climate) -> Boolean): Climate? {
+        require(Goal.entries.any { it.up == code || it.down == code }) { "Climate control %02X is not allowed".format(code) }
         val svc = service ?: return null
         val before = synchronized(lock) { climateCount }
         try {
@@ -119,11 +129,11 @@ object McuLink {
             Journal.add("Couldn't send a climate button: ${cause(t)}")
             return null
         }
-        val deadline = System.nanoTime() + ANSWER_MS * 1_000_000
+        val deadline = System.nanoTime() + waitMs * 1_000_000
         synchronized(lock) {
-            while (climateCount == before) {
+            while (climateCount == before || !isAnswer(climate!!)) {
                 val left = (deadline - System.nanoTime()) / 1_000_000
-                if (left <= 0) return null
+                if (left <= 0) return if (climateCount == before) null else climate
                 lock.wait(left)
             }
         }

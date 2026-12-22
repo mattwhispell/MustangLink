@@ -21,51 +21,33 @@
             android:text="@string/enabled"
             android:textSize="18sp" />
 
+        <include android:id="@+id/limit" layout="@layout/stepper" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/colder"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:contentDescription="@string/colder"
-                android:text="−"
-                android:textSize="22sp" />
-
-            <TextView
-                android:id="@+id/limit"
+            <CheckBox
+                android:id="@+id/front"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:textSize="18sp" />
+                android:text="@string/front"
+                android:textSize="14sp" />
 
-            <Button
-                android:id="@+id/warmer"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:contentDescription="@string/warmer"
-                android:text="+"
-                android:textSize="22sp" />
+            <CheckBox
+                android:id="@+id/rear"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:text="@string/rear"
+                android:textSize="14sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/run"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="8dp"
-            android:text="@string/run_now"
-            android:textSize="20sp" />
+        <include android:id="@+id/heat" layout="@layout/stepper" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="@string/what"
-            android:textSize="13sp" />
+        <include android:id="@+id/fan" layout="@layout/stepper" />
     </LinearLayout>
 
     <LinearLayout
@@ -81,7 +63,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="15sp" />
+            android:textSize="14sp" />
 
         <ScrollView
             android:layout_width="match_parent"
@@ -96,5 +78,13 @@
                 android:textIsSelectable="true"
                 android:textSize="12sp" />
         </ScrollView>
+
+        <Button
+            android:id="@+id/run"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="4dp"
+            android:text="@string/run_now"
+            android:textSize="20sp" />
     </LinearLayout>
 </LinearLayout>

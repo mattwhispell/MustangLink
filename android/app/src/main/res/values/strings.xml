@@ -2,8 +2,11 @@
     <string name="app_name">Winter Mode</string>
     <string name="enabled">Run when the car starts</string>
     <string name="run_now">Run now</string>
-    <string name="colder">Lower temperature limit</string>
-    <string name="warmer">Raise temperature limit</string>
-    <string name="limit">At or below %1$d°F</string>
-    <string name="what">Front defrost, rear defrost, heat on HI, fan on 7</string>
+    <string name="front">Front defrost</string>
+    <string name="rear">Rear defrost</string>
+    <string name="limit">At or below %1$s</string>
+    <string name="heat">Heat %1$s</string>
+    <string name="fan">Fan %1$s</string>
+    <string name="less">Lower: %1$s</string>
+    <string name="more">Raise: %1$s</string>
 </resources>

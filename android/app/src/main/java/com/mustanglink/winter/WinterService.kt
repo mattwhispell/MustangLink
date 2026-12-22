@@ -78,24 +78,48 @@ class WinterService : Service() {
             if (!WinterMode.shouldRun(live, saved, limit)) return Journal.add("$why: $temp, limit $limit°F, nothing to do")
             Journal.add("$why: $temp, limit $limit°F, turning on")
         } else Journal.add("Run now: turning on")
+        val targets = targets(prefs)
+        Journal.add("Targets: " + targets.entries.joinToString { (goal, target) -> goal.describe(target) })
+
+        // The car only reports changes, and a defrost button pressed blindly could switch it off. Any harmless press
+        // makes the car report everything; the heat is set to its target below anyway.
+        if (McuLink.climate == null) McuLink.press(Goal.HEAT.up, Goal.HEAT.waitMs) { true }
 
         // Some buttons may only work once the engine runs, so whatever isn't on yet is retried for about 2 minutes.
         // A goal that was reached is left alone after that, so the driver can change it.
-        var left = Goal.entries.toList()
+        var left = targets.keys.toList()
+        val refusals = mutableMapOf<Goal, Int>()
         repeat(TRIES) { attempt ->
             if (attempt > 0) Thread.sleep(RETRY_MS)
             if (McuLink.ignitionOn == false) {
                 lastRunAt = -REPEAT_MS   // so the next ignition-on runs even if it's right away
                 return Journal.add("Ignition went off, stopped")
             }
-            val results = left.associateWith { WinterMode.reach(it, McuLink.climate, McuLink::press) }
+            val results = left.associateWith { attempt(it, targets.getValue(it)) }
             val on = left.filter { results[it] == true }
-            if (on.isNotEmpty()) Journal.add("On: " + on.joinToString { it.label })
+            if (on.isNotEmpty()) Journal.add("Set: " + on.joinToString { it.describe(targets.getValue(it)) })
             left = left - on.toSet()
+            // The car answers but keeps saying a defrost is off. Its report may be wrong, so don't flip it forever.
+            left.filter { it.isToggle && results[it] == false }.forEach {
+                refusals.merge(it, 1, Int::plus)
+                if (refusals[it] == MAX_REFUSALS) {
+                    Journal.add("Gave up on: ${it.label}, the car keeps saying it's off")
+                    left = left - it
+                }
+            }
             if (left.isEmpty()) return Journal.add("Winter mode done")
             if (attempt == 0) Journal.add("Not yet: " + left.joinToString { it.label + if (results[it] == null) " (no answer)" else "" } + "; retrying")
         }
         Journal.add("Gave up on: " + left.joinToString { it.label })
+    }
+
+    private fun attempt(goal: Goal, target: Int): Boolean? = WinterMode.reach(goal, target, McuLink.climate) { code, isAnswer ->
+        val start = SystemClock.elapsedRealtime()
+        McuLink.press(code, goal.waitMs, isAnswer).also {
+            if (goal.isToggle) Journal.add("Pressed %s, %s after %.1f s [%s]".format(
+                goal.label, if (it == null) "no answer" else if (goal.met(it, target)) "on" else "still off",
+                (SystemClock.elapsedRealtime() - start) / 1000.0, McuLink.climateHex))
+        }
     }
 
     private fun connect(): Boolean {
@@ -127,6 +151,10 @@ class WinterService : Service() {
         const val ENABLED = "enabled"
         const val LIMIT = "limit_f"
         const val DEFAULT_LIMIT = 40
+        const val FRONT = "front"
+        const val REAR = "rear"
+        const val HEAT = "heat"
+        const val FAN = "fan"
         private const val OUTSIDE = "outside_f"
         private const val WHY = "why"
         private const val RUN_NOW = "run_now"
@@ -134,10 +162,19 @@ class WinterService : Service() {
         private const val OUTSIDE_WAIT_S = 30
         private const val TRIES = 12
         private const val RETRY_MS = 10_000L
+        private const val MAX_REFUSALS = 3
 
         @Volatile var onAutoRunDone: () -> Unit = {}
 
         fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences("winter", Context.MODE_PRIVATE)
+
+        /** What to set, in this order: front defrost can change the fan, so that comes last. An unticked defrost is left alone. */
+        fun targets(p: SharedPreferences): Map<Goal, Int> = buildMap {
+            if (p.getBoolean(FRONT, true)) put(Goal.FRONT, 1)
+            if (p.getBoolean(REAR, true)) put(Goal.REAR, 1)
+            put(Goal.HEAT, p.getInt(HEAT, Goal.HI))
+            put(Goal.FAN, p.getInt(FAN, 7))
+        }
 
         fun start(ctx: Context, why: String) { ctx.startService(Intent(ctx, WinterService::class.java).putExtra(WHY, why)) }
         fun runNow(ctx: Context) { ctx.startService(Intent(ctx, WinterService::class.java).setAction(RUN_NOW)) }

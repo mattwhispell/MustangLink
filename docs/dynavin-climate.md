@@ -18,14 +18,17 @@ Type 2 messages come from the car, type 1 from the head unit. All values are lit
 
 ## Sent
 
-`0x50700`, payload `<button> 01` = one press of that button. The car answers with a climate status in ~0.2 s.
+`0x50700`, payload `<button> 01` = one press of that button. The car usually answers with a climate status in
+~0.2 s. Reports from the previous button can still arrive after a press, and the rear defrost seems to be reported late
+(in the car, a second press sent too early switched it off again). So the app waits for the value it changed, not for
+the next message.
 
 | Button | |
 |---|---|
 | `0x21` | Front defrost (toggle) |
 | `0x22` | Rear defrost (toggle) |
-| `0x51` | Temperature up one step |
-| `0x41` | Fan up one step |
+| `0x51`, `0x52` | Temperature up, down one step |
+| `0x41`, `0x42` | Fan up, down one step |
 
 These worked in the car. The app refuses to send anything else.
 

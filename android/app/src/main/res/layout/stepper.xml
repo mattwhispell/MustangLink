@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <Button
+        android:id="@+id/less"
+        android:layout_width="56dp"
+        android:layout_height="52dp"
+        android:text="−"
+        android:textSize="22sp" />
+
+    <TextView
+        android:id="@+id/value"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="18sp" />
+
+    <Button
+        android:id="@+id/more"
+        android:layout_width="56dp"
+        android:layout_height="52dp"
+        android:text="+"
+        android:textSize="22sp" />
+</LinearLayout>

@@ -5,7 +5,7 @@ Two small apps for a 2013 Mustang V6 with a Dynavin 8 head unit and a Hyper Toug
 | | Runs on | Does |
 |---|---|---|
 | [ios/](ios) **Mustang Link** | iPhone, iOS 26 or newer | Reads the car through the HT500: four gauges on the CarPlay Dashboard, and on the phone all sensors, trips, run timers, tires and trouble codes |
-| [android/](android) **Winter Mode** | Dynavin 8 | On a cold start: front defrost, rear defrost, heat on HI, fan on 7. Tells the iPhone what the climate system is doing |
+| [android/](android) **Winter Mode** | Dynavin 8 | On a cold start: front and rear defrost, and the heat and fan you chose (HI and 7 unless you change them). Tells the iPhone what the climate system is doing |
 
 The iPhone has the adapter to itself, so CarPlay and live data work at the same time. Only the head unit can see the
 climate system, so Winter Mode sends its state to the iPhone over the Wi-Fi that wireless CarPlay uses.
@@ -23,7 +23,8 @@ The gauges are a Live Activity, which CarPlay shows without the special approval
 1. Uninstall the old MustangDash app, or it will fight over the climate buttons and the adapter.
 2. In the head unit's Bluetooth settings, forget `OBDII`, so it stops calling the adapter.
 3. Copy `WinterMode.apk` to a USB stick and open it on the head unit with the file manager.
-4. Open Winter Mode, set the temperature limit, and try **Run now** with the engine running.
+4. Open Winter Mode, set the temperature limit and what to turn on, and try **Run now** with the engine running. Heat goes
+   from 65 to 80 °F and then HI. A defrost without a tick is left as it is, not switched off.
 5. To make it run by itself: head unit **Settings > Navigation**, choose Winter Mode as the navigation app and turn on
    starting it with the unit. It leaves the screen by itself 15 seconds after it's done.
    (Another Dynavin owner described this menu; the wording on yours may differ.) If the list in the app shows no
